@@ -1,6 +1,6 @@
 # genealogy-research-skill
 
-*English version: [README.md](README.md).*
+от [Виктора Кузнецова](https://wiltodelta.com/) · [Страница проекта](https://wiltodelta.com/projects/genealogy-research-skill/) · [English (README.md)](README.md)
 
 Открытый (open-source) агентский навык для архивной и генетической генеалогии для **Claude Code**, **Codex**, **Cursor**, **Antigravity**, **OpenClaw / Clawdbot** и **Grok Build**, охватывающий источники бывшего СССР, Российской империи, Украины, Беларуси, стран Балтии, Молдовы, Кавказа, Средней Азии и диаспоры.
 
@@ -80,3 +80,5 @@ bash scripts/maintain.sh
 Распространяется под лицензией [MIT](LICENSE).
 
 Часть каталога источников, региональных гайдов, анти-ловушек, изолированного CA-бандла для `gwar.mil.ru` и CLI-инструментов адаптирована под лицензией MIT из [DenisSergeevitch/ex-ussr-kinship-research](https://github.com/DenisSergeevitch/ex-ussr-kinship-research) (MIT License, Copyright (c) 2026 Denis Shiryaev). Благодарим также [Claude Genealogy Skills](https://github.com/ilenkov4you/claude-genealogy-skills) (Dmitrii Ilenkov) за вдохновение для отдельного чек-листа архивных запросов и возобновляемого локального OCR.
+
+Made by [Victor Kuznetsov](https://wiltodelta.com/).

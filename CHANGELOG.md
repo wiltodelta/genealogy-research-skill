@@ -2,6 +2,16 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [1.0.1] - 2026-12-18
+
+### Added
+- `website-content.json` following the `wiltodelta.com` release-backed visitor copy contract.
+- Bilingual EN/RU archival terminology and author attribution links in `README.md`, `README.ru.md`, and `pyproject.toml`.
+- Project `CLAUDE.md` with release and personal-website sync rules.
+
+### Fixed
+- Removed `*$py.class` from `.gitignore` to eliminate the false-positive `MCP_FORWARDS_CREDENTIAL_ENV` finding in the Claude Plugin Directory scanner.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added

@@ -5,7 +5,7 @@ license: MIT
 compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.10+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "1.0.0"
+  version: "1.0.1"
   language: "en"
   reply_language: "user"
   region: "ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, diaspora"

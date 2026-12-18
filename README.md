@@ -1,6 +1,6 @@
 # genealogy-research-skill
 
-*Also available in [Russian (README.ru.md)](README.ru.md).*
+by [Victor Kuznetsov](https://wiltodelta.com/) · [Project page](https://wiltodelta.com/projects/genealogy-research-skill/) · [Russian (README.ru.md)](README.ru.md)
 
 An open-source archival and genetic genealogy skill for AI coding and chat agents (**Claude Code**, **Codex**, **Cursor**, **Antigravity**, **OpenClaw / Clawdbot**, and **Grok Build**), covering ex-USSR, Russian Empire, Ukraine, Belarus, Baltics, Moldova, Caucasus, Central Asia, and diaspora research.
 
@@ -114,8 +114,12 @@ bash scripts/maintain.sh
 - `tests/` — `pytest` suite using strictly synthetic fixtures (`tests/fixtures/`).
 - `LICENSE` — MIT License with explicit upstream attribution.
 
+## Supported archives and terminology (EN / RU)
+
+Covers historical and modern genealogy sources across the Russian Empire, USSR, Russia, Ukraine, Belarus, Moldova (Bessarabia), Baltics, Caucasus, Central Asia, Poland, and diaspora communities: parish metric books (*метрические книги*), revision lists (*ревизские сказки*), confession lists (*исповедные ведомости*), household and resettlement lists (*посемейные и переселенческие списки*), civil registry (*ЗАГС*), military and repression databases (*Память народа*, *GWAR*, *Открытый список*), neural-OCR portals (*Яндекс Архив*, *ГАНО*, *ГААК*, *ГАВО*, *ЦГИА СПб*, *ДАЧгО*), FamilySearch unindexed films, GEDCOM 5.5.1 / 7.0 / Gramps XML trees, and DNA triangulation (*ДНК-триангуляция*, Familio, MyHeritage, FTDNA, GEDmatch, 23andMe, VCF trio).
+
 ## License & attribution
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). Made by [Victor Kuznetsov](https://wiltodelta.com/).
 
 Portions of the regional source catalog, specialized regional/method guides, anti-trap verification rules, isolated GWAR TLS CA bundle, and CLI helper designs are adapted under the MIT License from [DenisSergeevitch/ex-ussr-kinship-research](https://github.com/DenisSergeevitch/ex-ussr-kinship-research) (MIT License, Copyright (c) 2026 Denis Shiryaev). We also acknowledge [Claude Genealogy Skills](https://github.com/ilenkov4you/claude-genealogy-skills) by Dmitrii Ilenkov for inspiring our separate archive-request checklist and resumable OCR design.

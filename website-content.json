@@ -1,0 +1,22 @@
+{
+  "intro": "Research family history across ex-USSR, Russian Empire, Eastern Europe, and diaspora archives with your AI coding agent, keeping one verified family tree, DNA matches, and a privacy-safe interactive atlas.",
+  "requirements": "Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw, and Grok Build. Optional local tools require Python 3.10 or newer.",
+  "sections": [
+    [
+      "One verified family tree",
+      "Keep every ancestor, source citation, negative search, and archival scan in one canonical GEDCOM 5.5.1 file with checksummed media and built-in checks for dates, homonyms, and independent evidence."
+    ],
+    [
+      "Archives and DNA together",
+      "Search open online archives first in iterative rounds, queue login or paid portals for a joint pass, and combine archival branches with DNA segment triangulation, Leeds clustering, and parental subtraction."
+    ],
+    [
+      "Shareable family atlas",
+      "Build a standalone interactive HTML family tree with a place map, military and repression timeline, and dated updates feed where living relatives are automatically hidden before sharing."
+    ],
+    [
+      "Built for real archival traps",
+      "Applies field-tested rules for Julian and Gregorian dates, pre-reform Cyrillic spellings, revision lists, parish metric books, and reconciling family stories with primary document scans."
+    ]
+  ]
+}

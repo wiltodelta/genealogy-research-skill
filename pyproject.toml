@@ -1,11 +1,18 @@
 [project]
 name = "genealogy-research-skill"
-version = "1.0.0"
+version = "1.0.1"
 description = "Open-source archival and genetic genealogy research skill for ex-USSR, Russian Empire, Ukraine, Belarus, Baltics, Moldova, Caucasus, Central Asia, and diaspora sources."
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [{ name = "Victor Kuznetsov" }]
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Homepage = "https://wiltodelta.com/projects/genealogy-research-skill/"
+Repository = "https://github.com/wiltodelta/genealogy-research-skill"
+Author = "https://wiltodelta.com/"
+Issues = "https://github.com/wiltodelta/genealogy-research-skill/issues"
 
 [project.optional-dependencies]
 imaging = ["pillow>=10.0.0"]
