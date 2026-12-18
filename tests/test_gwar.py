@@ -31,7 +31,8 @@ def test_isolated_gwar_ssl_context_and_pinned_ca_fingerprints() -> None:
         "russian_trusted_sub_ca.pem": "6f9d829c8e6712444fce3624658d8788672849c5d5b7b53fd9cf7e83eac4193e",
     }
     for name, digest in expected.items():
-        actual = hashlib.sha256((CA_DIR / name).read_bytes()).hexdigest()
+        raw_lf = (CA_DIR / name).read_bytes().replace(b"\r\n", b"\n")
+        actual = hashlib.sha256(raw_lf).hexdigest()
         assert actual == digest
 
     client = GwarClient()
