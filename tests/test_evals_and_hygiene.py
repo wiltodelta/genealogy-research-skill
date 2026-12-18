@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import ast
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_skill_md_links_all_exist_on_disk() -> None:
+    skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    refs = set(re.findall(r"`(references/[a-z0-9\-]+\.md)`", skill_text))
+    scripts = set(re.findall(r"`(scripts/[a-z0-9_]+\.py)`", skill_text))
+    assert len(refs) >= 15
+    assert len(scripts) >= 10
+    for rel in sorted(refs | scripts):
+        assert (ROOT / rel).is_file(), f"Missing path referenced in SKILL.md: {rel}"
+
+
+def test_evals_scenarios_valid_and_grounded() -> None:
+    data = json.loads((ROOT / "evals" / "scenarios.json").read_text(encoding="utf-8"))
+    scenarios = data["scenarios"]
+    assert len(scenarios) >= 6
+    seen_ids: set[str] = set()
+    for sc in scenarios:
+        assert sc["id"] not in seen_ids
+        seen_ids.add(sc["id"])
+        assert (ROOT / sc["reference"]).is_file()
+        assert sc["must_do"] and sc["must_not_do"]
+
+
+def test_scripts_use_logging_not_print_and_license_has_mit_attribution() -> None:
+    for py_file in sorted((ROOT / "scripts").glob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                assert node.func.id != "print", f"Unexpected print() in {py_file.name}:{node.lineno}"
+
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "MIT License" in license_text
+    assert "Denis Shiryaev" in license_text
+    assert "ex-ussr-kinship-research" in license_text
+    assert "Dmitrii Ilenkov" in license_text
+
+
+def test_no_accidental_personal_emails_or_phone_numbers_in_repo() -> None:
+    email_re = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    phone_re = re.compile(r"\+7[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}")
+    for folder in ("references", "evals", "tests/fixtures"):
+        for path in (ROOT / folder).rglob("*"):
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            assert not email_re.search(text), f"Unexpected email address in {path.relative_to(ROOT)}"
+            assert not phone_re.search(text), f"Unexpected phone number in {path.relative_to(ROOT)}"
+
+
+def test_reference_guides_have_no_duplicate_section_numbers() -> None:
+    """Prevent accidental duplicate '## N.' section headings across all reference guides."""
+    heading_num_re = re.compile(r"^##\s+(\d+)\.\s+", re.MULTILINE)
+    for path in sorted((ROOT / "references").glob("*.md")):
+        nums = heading_num_re.findall(path.read_text(encoding="utf-8"))
+        assert len(nums) == len(set(nums)), f"Duplicate numbered headings in {path.name}: {nums}"
+
+
+def test_every_cli_script_configures_utf8_stdio() -> None:
+    """Every script with a main() entrypoint must call configure_utf8_stdio() for Windows Cyrillic safety."""
+    for path in sorted((ROOT / "scripts").glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        has_main = any(isinstance(n, ast.FunctionDef) and n.name == "main" for n in tree.body)
+        if not has_main:
+            continue
+        calls_utf8 = any(
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "configure_utf8_stdio"
+            for node in ast.walk(tree)
+        )
+        assert calls_utf8, f"{path.name} defines main() without calling configure_utf8_stdio()"

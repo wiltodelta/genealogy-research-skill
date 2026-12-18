@@ -1,0 +1,39 @@
+{
+  "name": "genealogy-research",
+  "version": "1.0.0",
+  "description": "Archival and genetic genealogy research skill for ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources.",
+  "author": {
+    "name": "wiltodelta",
+    "url": "https://github.com/wiltodelta"
+  },
+  "homepage": "https://github.com/wiltodelta/genealogy-research-skill",
+  "repository": "https://github.com/wiltodelta/genealogy-research-skill",
+  "license": "MIT",
+  "keywords": [
+    "genealogy",
+    "archival-research",
+    "gedcom",
+    "gramps",
+    "dna",
+    "ex-ussr",
+    "ocr"
+  ],
+  "skills": "./",
+  "interface": {
+    "displayName": "Genealogy Research",
+    "shortDescription": "Archival and genetic genealogy research with GEDCOM, DNA triangulation, and HTML atlas",
+    "longDescription": "Evidence-first archival and genetic genealogy research skill covering ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources. Uses GEDCOM 5.5.1 as single source of truth with Gramps XML / GEDCOM 7.0 / GEDZIP / GPKG export, living-redacted interactive HTML atlas, IBD/VCF/Y-SNP/mtDNA triangulation, relatives crowdsourcing inbox, modern OCR, and strict anti-trap verification.",
+    "developerName": "wiltodelta",
+    "category": "Research",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://github.com/wiltodelta/genealogy-research-skill",
+    "defaultPrompt": [
+      "Validate my GEDCOM 5.5.1 file and build a living-redacted HTML family atlas",
+      "Search the regional source catalog for 1890s parish registers in Ukraine and Belarus",
+      "Triangulate these IBD DNA segments and check our trio VCF for Mendelian consistency"
+    ],
+    "brandColor": "#1F3347",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg"
+  }
+}

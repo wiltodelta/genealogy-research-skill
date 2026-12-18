@@ -1,0 +1,74 @@
+0 HEAD
+1 SOUR genealogy-research-skill-fixture
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @S1@ SOUR
+1 TITL Synthetic Parish Register of Sosnovka (1890-1910)
+0 @S2@ SOUR
+1 TITL Synthetic WWII Military Card Archive
+0 @I1@ INDI
+1 NAME Petr Ivanovich /Vetrov/
+1 SEX M
+1 BIRT
+2 DATE 12 MAR 1892
+2 PLAC Sosnovka, Synthetic Uezd
+2 SOUR @S1@
+3 PAGE f. 10, op. 1, d. 5, l. 14
+1 DEAT
+2 DATE 18 OCT 1943
+2 PLAC Zarechnoe, Synthetic Oblast
+2 SOUR @S2@
+1 EVEN
+2 TYPE Military Service (WWII)
+2 DATE 1941
+2 PLAC Synthetic Front
+2 NOTE Drafted into 101st Rifle Regiment (synthetic fixture).
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Elena Sergeevna /Gromova/
+1 SEX F
+1 BIRT
+2 DATE 05 JUN 1895
+2 PLAC Sosnovka, Synthetic Uezd
+2 SOUR @S1@
+1 DEAT
+2 DATE 22 NOV 1974
+2 PLAC Zarechnoe, Synthetic Oblast
+2 SOUR @S1@
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Alexey Petrovich /Vetrov/
+1 SEX M
+1 BIRT
+2 DATE 14 APR 1920
+2 PLAC Sosnovka, Synthetic Uezd
+2 SOUR @S1@
+1 DEAT
+2 DATE 09 MAY 1998
+2 PLAC Zarechnoe, Synthetic Oblast
+2 SOUR @S1@
+1 FAMC @F1@
+1 FAMS @F2@
+0 @I4@ INDI
+1 NAME Marina Viktorovna /Vetrov/
+1 SEX F
+1 BIRT
+2 DATE 10 AUG 1988
+2 PLAC Zarechnoe, Synthetic Oblast
+1 RESN privacy
+1 NOTE Living: yes; private contact note that must never appear in shared atlas.
+1 FAMC @F2@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 MARR
+2 DATE 19 OCT 1916
+2 PLAC Sosnovka, Synthetic Uezd
+2 SOUR @S1@
+1 CHIL @I3@
+0 @F2@ FAM
+1 HUSB @I3@
+1 CHIL @I4@
+0 TRLR

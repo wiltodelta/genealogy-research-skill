@@ -1,0 +1,19 @@
+{
+  "name": "genealogy-research",
+  "owner": {
+    "name": "wiltodelta",
+    "url": "https://github.com/wiltodelta"
+  },
+  "metadata": {
+    "description": "Archival and genetic genealogy research skill and local CLI toolkit for ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "genealogy-research",
+      "description": "Archival and genetic genealogy research skill (GEDCOM 5.5.1 single source of truth, Gramps XML / GEDCOM 7.0 / GEDZIP / GPKG export, interactive static HTML atlas with living-person privacy isolation, DNA IBD/VCF/Y-SNP/mtDNA triangulation, relatives crowdsourcing inbox, modern OCR, and anti-trap verification).",
+      "source": "./",
+      "strict": false
+    }
+  ]
+}

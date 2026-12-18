@@ -1,0 +1,62 @@
+{
+  "links": {
+    "self": {
+      "href": "https://www.familysearch.org/ark:/61903/1:2:SYNTH-REC-01"
+    }
+  },
+  "persons": [
+    {
+      "id": "p_child",
+      "principal": true,
+      "identifiers": {
+        "http://gedcomx.org/Persistent": [
+          "https://www.familysearch.org/ark:/61903/1:1:SYNTH-P-01"
+        ]
+      },
+      "display": {"role": "Principal"},
+      "gender": {"type": "http://gedcomx.org/Male"},
+      "names": [{"nameForms": [{"fullText": "Petr Ivanovich Vetrov"}]}],
+      "facts": [
+        {
+          "type": "http://gedcomx.org/Christening",
+          "date": {"original": "15 Mar 1892"},
+          "place": {"original": "Sosnovka, Synthetic Uezd"}
+        }
+      ]
+    },
+    {
+      "id": "p_father",
+      "identifiers": {
+        "http://gedcomx.org/Persistent": [
+          "https://www.familysearch.org/ark:/61903/1:1:SYNTH-P-02"
+        ]
+      },
+      "display": {"role": "Father"},
+      "gender": {"type": "http://gedcomx.org/Male"},
+      "names": [{"nameForms": [{"fullText": "Ivan Vetrov"}]}]
+    }
+  ],
+  "relationships": [
+    {
+      "type": "http://gedcomx.org/ParentChild",
+      "person1": {"resource": "#p_father"},
+      "person2": {"resource": "#p_child"}
+    }
+  ],
+  "sourceDescriptions": [
+    {
+      "id": "sd_c1",
+      "resourceType": "http://gedcomx.org/Collection",
+      "titles": [{"value": "Synthetic Empire Church Books, 1850-1917"}]
+    },
+    {
+      "id": "sd_rec",
+      "about": "https://www.familysearch.org/ark:/61903/1:2:SYNTH-REC-01",
+      "citations": [{"value": "Synthetic Parish Register, Sosnovka, 1892, act 14."}]
+    },
+    {
+      "id": "sd_img",
+      "about": "https://www.familysearch.org/ark:/61903/3:1:SYNTH-IMG-99"
+    }
+  ]
+}

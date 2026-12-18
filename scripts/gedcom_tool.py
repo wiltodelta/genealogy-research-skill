@@ -1,0 +1,1299 @@
+#!/usr/bin/env python3
+"""GEDCOM 5.5.1 parser, validator, media manifest/verifier, bundler, calendar converter, and research ledger.
+
+Supports:
+- `validate`: pointer integrity (including NOTE/REPO/SUBM), reciprocal INDI/FAM links,
+  chronology checks, Cyrillic/Slavic homonym warnings, event-level independence-group
+  evidence audit, and conservative living/restricted-person audit.
+- `manifest` / `verify-manifest`: build and verify SHA-256, MD5, byte size, and image dimensions.
+- `export`: convert canonical GEDCOM 5.5.1 to experimental Gramps XML (`gramps-xml`) or
+  GEDCOM 7.0 (`gedcom7`), redacting living/restricted individuals by default unless `--include-living`.
+- `bundle`: package GEDCOM + filtered media into `.gdz` (GEDZIP) or `.gpkg` (Gramps Package)
+  with living-person redaction by default and sanitized tar metadata.
+- `record-update`: atomically append a dated milestone to `updates_log.json` (`--dry-run` supported).
+- `calendar`: deterministic Julian (Old Style) <-> Gregorian (New Style) date conversion.
+- `research-log`: record and list negative-search / call-number coverage entries (`--dry-run` supported).
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import sys
+import tarfile
+import tempfile
+import unicodedata
+import xml.etree.ElementTree as ET
+import zipfile
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+if __package__:
+    from . import __version__, configure_utf8_stdio
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts import __version__, configure_utf8_stdio
+
+log = logging.getLogger(__name__)
+
+YEAR_RE = re.compile(r"\b(1\d{3}|20\d{2})\b")
+LINE_RE = re.compile(r"^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Za-z0-9_]+)(?:\s?(.*))?$")
+INDEP_GROUP_RE = re.compile(r"independence[-_ ]group\s*:\s*([^\s|;,]+)", re.IGNORECASE)
+EVIDENCE_STATUS_RE = re.compile(
+    r"evidence\s*:\s*(hypothesis|single-source|corroborated|strongly-corroborated|contradicted|unresolved)",
+    re.IGNORECASE,
+)
+RESTRICTED_RESN_TOKENS = {"privacy", "confidential", "locked"}
+DEFAULT_LIVING_CUTOFF_YEARS = 105
+CYR_FOLD = (
+    ("ѣ", "е"),
+    ("і", "и"),
+    ("ї", "и"),
+    ("є", "е"),
+    ("ѳ", "ф"),
+    ("ѵ", "и"),
+    ("ё", "е"),
+    ("ў", "у"),
+    ("ъ", ""),
+    ("ь", ""),
+)
+
+
+@dataclass
+class GedcomNode:
+    """Single parsed GEDCOM line node."""
+
+    level: int
+    tag: str
+    value: str = ""
+    xref: str | None = None
+    line_no: int = 0
+    children: list[GedcomNode] = field(default_factory=list)
+
+    def find_all(self, tag: str) -> list[GedcomNode]:
+        return [child for child in self.children if child.tag == tag]
+
+    def find_first(self, tag: str) -> GedcomNode | None:
+        for child in self.children:
+            if child.tag == tag:
+                return child
+        return None
+
+    def full_text(self) -> str:
+        """Join node value with any CONT/CONC child lines in order."""
+        parts = [self.value]
+        for child in self.children:
+            if child.tag == "CONT":
+                parts.append("\n" + child.value)
+            elif child.tag == "CONC":
+                parts.append(child.value)
+        return "".join(parts)
+
+
+@dataclass
+class GedcomDocument:
+    """Parsed GEDCOM 5.5.1 document."""
+
+    records: list[GedcomNode] = field(default_factory=list)
+    by_xref: dict[str, GedcomNode] = field(default_factory=dict)
+
+    def records_by_tag(self, tag: str) -> list[GedcomNode]:
+        return [rec for rec in self.records if rec.tag == tag]
+
+
+def read_gedcom_text(path: Path) -> str:
+    """Decode a GEDCOM file supporting UTF-8 (with/without BOM), UTF-16, and Windows-1251."""
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw.decode("utf-8-sig")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1251")
+
+
+def parse_gedcom(text: str) -> GedcomDocument:
+    """Parse GEDCOM text into a tree of GedcomNode objects."""
+    doc = GedcomDocument()
+    stack: list[GedcomNode] = []
+
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.lstrip("\ufeff").rstrip("\r\n")
+        if not line.strip():
+            continue
+        match = LINE_RE.match(line)
+        if not match:
+            raise ValueError(f"Line {line_no}: invalid GEDCOM syntax: {line!r}")
+        level = int(match.group(1))
+        xref = match.group(2)
+        tag = match.group(3)
+        value = match.group(4) or ""
+        node = GedcomNode(level=level, tag=tag, value=value, xref=xref, line_no=line_no)
+
+        if level == 0:
+            doc.records.append(node)
+            if xref:
+                if xref in doc.by_xref:
+                    raise ValueError(f"Line {line_no}: duplicate xref {xref}")
+                doc.by_xref[xref] = node
+            stack = [node]
+        else:
+            if not stack or level > stack[-1].level + 1:
+                raise ValueError(f"Line {line_no}: unexpected level jump to {level}")
+            while len(stack) > level:
+                stack.pop()
+            stack[-1].children.append(node)
+            stack.append(node)
+    return doc
+
+
+def resolve_note_text(note_node: GedcomNode, doc: GedcomDocument | None = None) -> str:
+    """Resolve inline NOTE text or pointer `1 NOTE @N1@` via doc.by_xref."""
+    val = note_node.value.strip()
+    if doc is not None and val.startswith("@") and val.endswith("@"):
+        target = doc.by_xref.get(val)
+        if target is not None and target.tag == "NOTE":
+            return target.full_text()
+    return note_node.full_text()
+
+
+def extract_years(date_str: str | None) -> list[int]:
+    """Extract all 4-digit years from a GEDCOM date string."""
+    if not date_str:
+        return []
+    return [int(y) for y in YEAR_RE.findall(date_str)]
+
+
+def extract_year(date_str: str | None) -> int | None:
+    """Extract the first 4-digit year from a GEDCOM date string."""
+    years = extract_years(date_str)
+    return years[0] if years else None
+
+
+def _fold_slavic(text: str) -> str:
+    s = unicodedata.normalize("NFKC", text).casefold()
+    for old, new in CYR_FOLD:
+        s = s.replace(old, new)
+    return " ".join(s.split())
+
+
+def _homonym_surname_stem(surname: str) -> str:
+    s = _fold_slavic(surname)
+    if s.endswith("ская"):
+        return s[:-2] + "ий"
+    if len(s) >= 5 and s.endswith(("ова", "ева", "ина", "ova", "eva", "ina")):
+        return s[:-1]
+    return s
+
+
+def normalize_name(raw_name: str) -> tuple[str, str]:
+    """Split a GEDCOM NAME into normalized (given, surname)."""
+    cleaned = raw_name.strip()
+    surname = ""
+    if "/" in cleaned:
+        parts = cleaned.split("/")
+        given = parts[0].strip()
+        surname = parts[1].strip() if len(parts) > 1 else ""
+    else:
+        tokens = cleaned.split()
+        given = " ".join(tokens[:-1]) if len(tokens) > 1 else cleaned
+        surname = tokens[-1] if len(tokens) > 1 else ""
+    return _fold_slavic(given), _fold_slavic(surname)
+
+
+def display_name(indi: GedcomNode) -> str:
+    """Return human-readable display name for an INDI record."""
+    name_node = indi.find_first("NAME")
+    if name_node is None:
+        return indi.xref or "Unknown"
+    return " ".join(name_node.value.replace("/", " ").split())
+
+
+def event_year(record: GedcomNode, tag: str) -> int | None:
+    event = record.find_first(tag)
+    if event is None:
+        return None
+    date_node = event.find_first("DATE")
+    return extract_year(date_node.value if date_node else None)
+
+
+def _event_year_bounds(record: GedcomNode, tag: str) -> tuple[int | None, int | None]:
+    """Return (earliest_possible_year, latest_possible_year) honoring GEDCOM BEF/AFT/BET/ABT modifiers."""
+    event = record.find_first(tag)
+    if event is None:
+        return None, None
+    date_node = event.find_first("DATE")
+    if date_node is None:
+        return None, None
+    raw = date_node.value.upper()
+    years = extract_years(raw)
+    if not years:
+        return None, None
+    if "BEF" in raw:
+        return None, max(years)
+    if "AFT" in raw:
+        return min(years), None
+    if len(years) >= 2 and ("BET" in raw or "FROM" in raw):
+        return min(years), max(years)
+    if any(tok in raw for tok in ("ABT", "EST", "CAL")):
+        return min(years) - 5, max(years) + 5
+    return years[0], years[0]
+
+
+def _has_confirmed_death(indi: GedcomNode) -> bool:
+    """Return True if INDI has a DEAT or BURI record not explicitly marked `N`."""
+    for tag in ("DEAT", "BURI"):
+        for ev in indi.find_all(tag):
+            if ev.value.strip().upper() != "N":
+                return True
+    return False
+
+
+def is_living(indi: GedcomNode, reference_year: int | None = None, doc: GedcomDocument | None = None) -> bool:
+    """Conservatively classify an individual as living or privacy-restricted."""
+    # 1. Explicit RESN privacy/confidential/locked ALWAYS takes precedence over death/age.
+    for resn in indi.find_all("RESN"):
+        tokens = {tok.strip().casefold() for tok in re.split(r"[,\s;]+", resn.value) if tok.strip()}
+        if tokens & RESTRICTED_RESN_TOKENS:
+            return True
+
+    for note in indi.find_all("NOTE"):
+        if "living: yes" in resolve_note_text(note, doc).casefold():
+            return True
+
+    # 2. Confirmed death or burial (ignoring `1 DEAT N`)
+    if _has_confirmed_death(indi):
+        return False
+
+    # 3. Age cutoff using conservative upper-bound birth year
+    ref_year = reference_year if reference_year is not None else date.today().year
+    for tag in ("BIRT", "CHR"):
+        ev = indi.find_first(tag)
+        if ev is None:
+            continue
+        date_node = ev.find_first("DATE")
+        if date_node is None:
+            continue
+        upper_text = date_node.value.upper()
+        if "AFT" in upper_text:
+            return True
+        years = extract_years(date_node.value)
+        if years:
+            latest_birth = max(years)
+            if any(tok in upper_text for tok in ("ABT", "EST", "CAL")):
+                latest_birth += 5
+            return (ref_year - latest_birth) < DEFAULT_LIVING_CUTOFF_YEARS
+
+    # 4. Historical-parent inference: if any child was born > DEFAULT_LIVING_CUTOFF_YEARS ago,
+    # the undated parent would be >122 years old and cannot be living.
+    if doc is not None:
+        for fams in indi.find_all("FAMS"):
+            fam = doc.by_xref.get(fams.value)
+            if fam is None:
+                continue
+            for chil_ref in fam.find_all("CHIL"):
+                child = doc.by_xref.get(chil_ref.value)
+                if child is None:
+                    continue
+                for tag in ("BIRT", "CHR"):
+                    cev = child.find_first(tag)
+                    if cev is None:
+                        continue
+                    cdate = cev.find_first("DATE")
+                    if cdate is None or "AFT" in cdate.value.upper():
+                        continue
+                    cyears = extract_years(cdate.value)
+                    if cyears and (ref_year - max(cyears)) >= DEFAULT_LIVING_CUTOFF_YEARS:
+                        return False
+    return True
+
+
+def _source_independence_groups(doc: GedcomDocument) -> dict[str, str]:
+    """Map each SOUR xref to its declared independence group (or its own xref by default)."""
+    groups: dict[str, str] = {}
+    for src in doc.records_by_tag("SOUR"):
+        if not src.xref:
+            continue
+        blob = " ".join(resolve_note_text(n, doc) for n in src.find_all("NOTE"))
+        match = INDEP_GROUP_RE.search(blob)
+        groups[src.xref] = match.group(1).strip() if match else src.xref
+    return groups
+
+
+def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> dict[str, Any]:
+    """Run deterministic structural, chronological, homonym, source, evidence, and privacy checks."""
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    individuals = doc.records_by_tag("INDI")
+    families = doc.records_by_tag("FAM")
+    sources = doc.records_by_tag("SOUR")
+    indep_groups = _source_independence_groups(doc)
+
+    if not doc.records or doc.records[0].tag != "HEAD":
+        errors.append("Missing HEAD record at start of GEDCOM.")
+    if not doc.records or doc.records[-1].tag != "TRLR":
+        errors.append("Missing TRLR record at end of GEDCOM.")
+
+    # 1. Pointer integrity & reciprocal links
+    for indi in individuals:
+        xref = indi.xref or "<missing-xref>"
+        for famc in indi.find_all("FAMC"):
+            fam = doc.by_xref.get(famc.value)
+            if fam is None or fam.tag != "FAM":
+                errors.append(f"{xref}: broken FAMC pointer {famc.value}")
+            elif not any(c.value == xref for c in fam.find_all("CHIL")):
+                errors.append(f"{xref}: FAMC {famc.value} does not list {xref} as CHIL")
+        for fams in indi.find_all("FAMS"):
+            fam = doc.by_xref.get(fams.value)
+            if fam is None or fam.tag != "FAM":
+                errors.append(f"{xref}: broken FAMS pointer {fams.value}")
+            else:
+                spouses = {n.value for n in fam.find_all("HUSB") + fam.find_all("WIFE")}
+                if xref not in spouses:
+                    errors.append(f"{xref}: FAMS {fams.value} does not list {xref} as HUSB/WIFE")
+
+    for fam in families:
+        fxref = fam.xref or "<missing-fam>"
+        for role in ("HUSB", "WIFE"):
+            for node in fam.find_all(role):
+                target = doc.by_xref.get(node.value)
+                if target is None or target.tag != "INDI":
+                    errors.append(f"{fxref}: broken {role} pointer {node.value}")
+                elif not any(f.value == fxref for f in target.find_all("FAMS")):
+                    errors.append(f"{fxref}: {role} {node.value} missing reciprocal FAMS {fxref}")
+        for child in fam.find_all("CHIL"):
+            target = doc.by_xref.get(child.value)
+            if target is None or target.tag != "INDI":
+                errors.append(f"{fxref}: broken CHIL pointer {child.value}")
+            elif not any(f.value == fxref for f in target.find_all("FAMC")):
+                errors.append(f"{fxref}: CHIL {child.value} missing reciprocal FAMC {fxref}")
+
+    def check_pointers(node: GedcomNode, owner: str) -> None:
+        is_ptr_tag = node.tag in {"SOUR", "OBJE", "NOTE", "REPO", "SUBM"}
+        if is_ptr_tag and node.value.startswith("@") and node.value.endswith("@"):
+            target = doc.by_xref.get(node.value)
+            if target is None or target.tag != node.tag:
+                errors.append(f"{owner}: broken {node.tag} pointer {node.value}")
+        for child in node.children:
+            check_pointers(child, owner)
+
+    for rec in doc.records:
+        check_pointers(rec, rec.xref or rec.tag)
+
+    # 2. Chronology & event-level evidence-independence checks
+    for indi in individuals:
+        xref = indi.xref or "<indi>"
+        b_min, b_max = _event_year_bounds(indi, "BIRT")
+        d_min, d_max = _event_year_bounds(indi, "DEAT")
+        if b_min is not None and d_max is not None and d_max < b_min:
+            errors.append(f"{xref}: death year ({d_max}) precedes birth year ({b_min})")
+        elif b_max is not None and d_min is not None and d_min - b_max > 115:
+            warnings.append(f"{xref}: unusually long lifespan ({b_max}-{d_min})")
+
+        for ev_tag in ("BIRT", "CHR", "DEAT", "BURI"):
+            for ev in indi.find_all(ev_tag):
+                if ev_tag in {"DEAT", "BURI"} and ev.value.strip().upper() == "N":
+                    continue
+                ev_sours = [s.value for s in ev.find_all("SOUR")]
+                if not ev_sours and not indi.find_all("SOUR"):
+                    warnings.append(f"{xref}: {ev_tag} event has no SOUR citation")
+                note_blob = " ".join(resolve_note_text(n, doc) for n in ev.find_all("NOTE"))
+                st_match = EVIDENCE_STATUS_RE.search(note_blob)
+                if st_match and st_match.group(1).lower() in {"corroborated", "strongly-corroborated"}:
+                    distinct_groups = {indep_groups.get(s, s) for s in ev_sours}
+                    if len(distinct_groups) < 2:
+                        errors.append(
+                            f"{xref}: {ev_tag} claims {st_match.group(1)} with only "
+                            f"{len(distinct_groups)} event-level independent source group(s)"
+                        )
+
+    for fam in families:
+        fxref = fam.xref or "<fam>"
+        m_min, m_max = _event_year_bounds(fam, "MARR")
+        husb_node = fam.find_first("HUSB")
+        wife_node = fam.find_first("WIFE")
+        husb = doc.by_xref.get(husb_node.value) if husb_node else None
+        wife = doc.by_xref.get(wife_node.value) if wife_node else None
+
+        for label, spouse in (("HUSB", husb), ("WIFE", wife)):
+            if spouse is None or (m_min is None and m_max is None):
+                continue
+            sb_min, _ = _event_year_bounds(spouse, "BIRT")
+            _, sd_max = _event_year_bounds(spouse, "DEAT")
+            if sb_min is not None and m_max is not None and m_max - sb_min < 12:
+                errors.append(f"{fxref}: {label} {spouse.xref} married before age 12 ({sb_min} -> {m_max})")
+            if sd_max is not None and m_min is not None and m_min > sd_max:
+                errors.append(f"{fxref}: marriage ({m_min}) after {label} {spouse.xref} death ({sd_max})")
+
+        for child_ref in fam.find_all("CHIL"):
+            child = doc.by_xref.get(child_ref.value)
+            if child is None:
+                continue
+            cb_min, cb_max = _event_year_bounds(child, "BIRT")
+            if cb_min is None and cb_max is None:
+                continue
+            if husb is not None:
+                hb_min, _ = _event_year_bounds(husb, "BIRT")
+                _, hd_max = _event_year_bounds(husb, "DEAT")
+                if hb_min is not None and cb_max is not None and cb_max - hb_min < 13:
+                    errors.append(f"{fxref}: father {husb.xref} younger than 13 at child {child.xref} birth")
+                if hd_max is not None and cb_min is not None and cb_min > hd_max + 1:
+                    errors.append(f"{fxref}: child {child.xref} born ({cb_min}) >1 year after father death ({hd_max})")
+            if wife is not None:
+                wb_min, wb_max = _event_year_bounds(wife, "BIRT")
+                _, wd_max = _event_year_bounds(wife, "DEAT")
+                if wb_min is not None and cb_max is not None and cb_max - wb_min < 13:
+                    errors.append(f"{fxref}: mother {wife.xref} younger than 13 at child {child.xref} birth")
+                if wb_max is not None and cb_min is not None and cb_min - wb_max > 55:
+                    warnings.append(f"{fxref}: mother {wife.xref} older than 55 at child {child.xref} birth")
+                if wd_max is not None and cb_min is not None and cb_min > wd_max:
+                    errors.append(f"{fxref}: child {child.xref} born ({cb_min}) after mother death ({wd_max})")
+
+    # 3. Bucketed Slavic/Cyrillic-aware homonym detection
+    homonym_candidates: list[dict[str, Any]] = []
+    buckets: dict[tuple[str, str], list[tuple[str, str, str, int | None]]] = {}
+    for indi in individuals:
+        name_node = indi.find_first("NAME")
+        if name_node is None or not indi.xref:
+            continue
+        given, surname = normalize_name(name_node.value)
+        if not surname or not given:
+            continue
+        first_given = given.split()[0]
+        stem = _homonym_surname_stem(surname)
+        yr = event_year(indi, "BIRT") or event_year(indi, "CHR")
+        buckets.setdefault((first_given, stem), []).append((indi.xref, given, surname, yr))
+
+    for group in buckets.values():
+        if len(group) < 2:
+            continue
+        for idx, (xref_a, given_a, sur_a, yr_a) in enumerate(group):
+            for xref_b, given_b, sur_b, yr_b in group[idx + 1 :]:
+                if yr_a is None or yr_b is None or abs(yr_a - yr_b) <= 5:
+                    homonym_candidates.append(
+                        {
+                            "pair": [xref_a, xref_b],
+                            "given": [given_a, given_b],
+                            "surname": [sur_a, sur_b],
+                            "years": [yr_a, yr_b],
+                        }
+                    )
+                    warnings.append(
+                        f"Potential homonym pair {xref_a} and {xref_b} "
+                        f"({given_a} {sur_a} / {given_b} {sur_b}, years {yr_a}/{yr_b})"
+                    )
+
+    for src in sources:
+        if src.find_first("TITL") is None:
+            warnings.append(f"{src.xref or '<sour>'}: source record missing TITL")
+
+    unlinked_ids = [
+        indi.xref
+        for indi in individuals
+        if indi.xref and not indi.find_all("FAMC") and not indi.find_all("FAMS")
+    ]
+    for xref in unlinked_ids:
+        warnings.append(f"{xref}: unlinked individual (no FAMC or FAMS)")
+
+    referenced_obje: set[str] = set()
+
+    def _collect_obje_refs(node: GedcomNode) -> None:
+        if node.level > 0 and node.tag == "OBJE" and node.value.startswith("@") and node.value.endswith("@"):
+            referenced_obje.add(node.value)
+        for child in node.children:
+            _collect_obje_refs(child)
+
+    for rec in doc.records:
+        _collect_obje_refs(rec)
+    unreferenced_obje_ids = [
+        obj.xref for obj in doc.records_by_tag("OBJE") if obj.xref and obj.xref not in referenced_obje
+    ]
+    for oxref in unreferenced_obje_ids:
+        warnings.append(f"{oxref}: unreferenced OBJE record (not linked to any INDI/FAM/SOUR)")
+
+    living_ids = [indi.xref for indi in individuals if indi.xref and is_living(indi, reference_year, doc)]
+
+    return {
+        "valid": len(errors) == 0,
+        "counts": {
+            "individuals": len(individuals),
+            "families": len(families),
+            "sources": len(sources),
+            "independence_groups": len(set(indep_groups.values())),
+            "living_or_potentially_living": len(living_ids),
+            "unlinked_individuals": len(unlinked_ids),
+            "unreferenced_objects": len(unreferenced_obje_ids),
+        },
+        "living_ids": living_ids,
+        "unlinked_ids": unlinked_ids,
+        "unreferenced_obje_ids": unreferenced_obje_ids,
+        "homonym_candidates": homonym_candidates,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def _all_display_names(indi: GedcomNode) -> list[str]:
+    names: list[str] = []
+    for node in indi.find_all("NAME"):
+        cleaned = " ".join(node.value.replace("/", " ").split())
+        if cleaned:
+            names.append(cleaned)
+    return names
+
+
+def _compile_living_scrub_pattern(
+    doc: GedcomDocument,
+    living_set: set[str],
+) -> re.Pattern[str] | None:
+    deceased_blob = "\n".join(
+        nm.casefold()
+        for indi in doc.records_by_tag("INDI")
+        if indi.xref not in living_set
+        for nm in _all_display_names(indi)
+    )
+    tokens: list[str] = []
+    for indi in doc.records_by_tag("INDI"):
+        if indi.xref not in living_set:
+            continue
+        for nm in _all_display_names(indi):
+            parts = nm.split()
+            variants = [nm] + ([" ".join(parts[:2])] if len(parts) >= 3 else [])
+            for tok in variants:
+                if sum(ch.isalpha() for ch in tok) >= 5 and tok.casefold() not in deceased_blob:
+                    tokens.append(tok)
+    ordered = [re.escape(t) for t in sorted(dict.fromkeys(tokens), key=len, reverse=True)]
+    if not ordered:
+        return None
+    return re.compile(r"(?<!\w)(?:" + "|".join(ordered) + r")(?!\w)", re.IGNORECASE)
+
+
+def _scrub_node_tree(node: GedcomNode, pattern: re.Pattern[str]) -> None:
+    if node.tag in {"TITL", "NOTE", "TEXT", "PAGE", "CONT", "CONC"} and node.value:
+        node.value = pattern.sub("[Living]", node.value)
+    for child in node.children:
+        _scrub_node_tree(child, pattern)
+
+
+def redact_gedcom_document(
+    doc: GedcomDocument,
+    reference_year: int | None = None,
+    exclude_ids: set[str] | None = None,
+) -> tuple[GedcomDocument, int]:
+    """Return a deep copy of doc with living/restricted individuals, private notes, media, and submitter redacted."""
+    cloned = copy.deepcopy(doc)
+    excluded = exclude_ids or set()
+    living_set = {
+        indi.xref
+        for indi in cloned.records_by_tag("INDI")
+        if indi.xref and (indi.xref in excluded or is_living(indi, reference_year, cloned))
+    }
+    scrub_pattern = _compile_living_scrub_pattern(cloned, living_set)
+
+    redacted_count = 0
+    for indi in cloned.records_by_tag("INDI"):
+        if not indi.xref or indi.xref in living_set:
+            redacted_count += 1
+            kept_links = [
+                GedcomNode(level=1, tag=c.tag, value=c.value)
+                for c in indi.children
+                if c.tag in {"FAMC", "FAMS", "SEX"}
+            ]
+            indi.children = [
+                GedcomNode(level=1, tag="NAME", value="Living //"),
+                GedcomNode(level=1, tag="RESN", value="privacy"),
+                *kept_links,
+            ]
+
+    for fam in cloned.records_by_tag("FAM"):
+        husb = fam.find_first("HUSB")
+        wife = fam.find_first("WIFE")
+        if (husb and husb.value in living_set) or (wife and wife.value in living_set):
+            fam.children = [
+                GedcomNode(level=1, tag=c.tag, value=c.value)
+                for c in fam.children
+                if c.tag in {"HUSB", "WIFE", "CHIL"}
+            ]
+
+    # Redact submitter contact details (ADDR/PHON/EMAIL/WWW/FAX/NOTE)
+    for subm in cloned.records_by_tag("SUBM"):
+        subm.children = [GedcomNode(level=1, tag="NAME", value="Redacted Submitter")]
+
+    # Collect still-referenced top-level NOTE / OBJE pointers across surviving records
+    referenced_ptrs: set[str] = set()
+
+    def _walk_refs(node: GedcomNode) -> None:
+        if node.level > 0 and node.tag in {"NOTE", "OBJE"} and node.value.startswith("@") and node.value.endswith("@"):
+            referenced_ptrs.add(node.value)
+        for child in node.children:
+            _walk_refs(child)
+
+    for rec in cloned.records:
+        if rec.tag not in {"NOTE", "OBJE"}:
+            _walk_refs(rec)
+
+    cloned.records = [
+        rec
+        for rec in cloned.records
+        if not (rec.tag in {"NOTE", "OBJE"} and rec.xref and rec.xref not in referenced_ptrs)
+    ]
+    cloned.by_xref = {r.xref: r for r in cloned.records if r.xref}
+
+    if scrub_pattern is not None:
+        for rec in cloned.records:
+            _scrub_node_tree(rec, scrub_pattern)
+
+    return cloned, redacted_count
+
+
+def _probe_image_dimensions(path: Path) -> tuple[int | None, int | None]:
+    if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}:
+        return None, None
+    try:
+        from PIL import Image
+
+        with Image.open(path) as img:
+            return img.size[0], img.size[1]
+    except Exception:
+        return None, None
+
+
+def build_media_manifest(media_dir: Path) -> dict[str, Any]:
+    """Compute deterministic SHA-256, MD5, byte size, and optional pixel dimensions for media files."""
+    if not media_dir.is_dir():
+        raise ValueError(f"Media directory not found: {media_dir}")
+    entries: list[dict[str, Any]] = []
+    for path in sorted(media_dir.rglob("*")):
+        if not path.is_file() or path.is_symlink() or path.name.startswith("."):
+            continue
+        sha256 = hashlib.sha256()
+        md5 = hashlib.md5()
+        size = 0
+        with path.open("rb") as handle:
+            while chunk := handle.read(65536):
+                sha256.update(chunk)
+                md5.update(chunk)
+                size += len(chunk)
+        width, height = _probe_image_dimensions(path)
+        entries.append(
+            {
+                "path": path.relative_to(media_dir).as_posix(),
+                "bytes": size,
+                "sha256": sha256.hexdigest(),
+                "md5": md5.hexdigest(),
+                "width": width,
+                "height": height,
+            }
+        )
+    return {"media_root": str(media_dir), "file_count": len(entries), "files": entries}
+
+
+def verify_media_manifest(manifest_path: Path, media_dir: Path | None = None) -> dict[str, Any]:
+    """Verify recorded SHA-256 checksums against files on disk."""
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    root = media_dir if media_dir is not None else Path(data["media_root"])
+    missing: list[str] = []
+    mismatched: list[str] = []
+    verified = 0
+    for entry in data.get("files", []):
+        rel = entry["path"]
+        target = (root / rel).resolve()
+        if not target.is_file() or root.resolve() not in target.parents:
+            missing.append(rel)
+            continue
+        sha256_h = hashlib.sha256()
+        with target.open("rb") as fh:
+            while chunk := fh.read(65536):
+                sha256_h.update(chunk)
+        actual_sha = sha256_h.hexdigest()
+        if actual_sha != entry["sha256"]:
+            mismatched.append(rel)
+        else:
+            verified += 1
+    return {
+        "valid": not missing and not mismatched,
+        "verified": verified,
+        "missing": missing,
+        "mismatched": mismatched,
+    }
+
+
+def export_gramps_xml(doc: GedcomDocument) -> str:
+    """Export parsed GEDCOM 5.5.1 document into experimental Gramps XML 1.7.1 subset."""
+    root = ET.Element("database", xmlns="http://gramps-project.org/xml/1.7.1/")
+    header = ET.SubElement(root, "header")
+    ET.SubElement(header, "created", date=date.today().isoformat(), version="5.1.0")
+
+    events_el = ET.SubElement(root, "events")
+    people_el = ET.SubElement(root, "people")
+    families_el = ET.SubElement(root, "families")
+    sources_el = ET.SubElement(root, "sources")
+    places_el = ET.SubElement(root, "places")
+
+    place_handles: dict[str, str] = {}
+    event_counter = 0
+
+    def get_place_handle(place_name: str) -> str:
+        if place_name not in place_handles:
+            handle = f"_P{len(place_handles) + 1:04d}"
+            place_handles[place_name] = handle
+            p_el = ET.SubElement(places_el, "placeobj", handle=handle, id=f"P{len(place_handles):04d}")
+            ET.SubElement(p_el, "ptitle").text = place_name
+        return place_handles[place_name]
+
+    def add_event(ev_node: GedcomNode, ev_type: str) -> str:
+        nonlocal event_counter
+        event_counter += 1
+        handle = f"_E{event_counter:04d}"
+        e_el = ET.SubElement(events_el, "event", handle=handle, id=f"E{event_counter:04d}")
+        ET.SubElement(e_el, "type").text = ev_type
+        d_node = ev_node.find_first("DATE")
+        if d_node and d_node.value:
+            ET.SubElement(e_el, "datestr", val=d_node.value)
+        p_node = ev_node.find_first("PLAC")
+        if p_node and p_node.value:
+            ET.SubElement(e_el, "place", hlink=get_place_handle(p_node.value))
+        return handle
+
+    for src in doc.records_by_tag("SOUR"):
+        sid = (src.xref or "S0").strip("@")
+        s_el = ET.SubElement(sources_el, "source", handle=f"_{sid}", id=sid)
+        titl = src.find_first("TITL")
+        if titl:
+            ET.SubElement(s_el, "stitle").text = titl.full_text()
+
+    ev_labels = {"BIRT": "Birth", "CHR": "Christening", "DEAT": "Death", "BURI": "Burial", "MARR": "Marriage"}
+
+    for indi in doc.records_by_tag("INDI"):
+        iid = (indi.xref or "I0").strip("@")
+        p_el = ET.SubElement(people_el, "person", handle=f"_{iid}", id=iid)
+        sex = indi.find_first("SEX")
+        ET.SubElement(p_el, "gender").text = sex.value if sex and sex.value in {"M", "F"} else "U"
+        name_node = indi.find_first("NAME")
+        n_el = ET.SubElement(p_el, "name", type="Birth Name")
+        if name_node:
+            given, surname = normalize_name(name_node.value)
+            raw_parts = name_node.value.split("/")
+            ET.SubElement(n_el, "first").text = raw_parts[0].strip() if raw_parts else given
+            s_text = raw_parts[1].strip() if len(raw_parts) > 1 else surname
+            if s_text:
+                ET.SubElement(n_el, "surname").text = s_text
+        for tag in ("BIRT", "CHR", "DEAT", "BURI"):
+            ev = indi.find_first(tag)
+            if ev is not None and ev.value.strip().upper() != "N":
+                eh = add_event(ev, ev_labels[tag])
+                ET.SubElement(p_el, "eventref", hlink=eh, role="Primary")
+        for famc in indi.find_all("FAMC"):
+            ET.SubElement(p_el, "childof", hlink=f"_{famc.value.strip('@')}")
+        for fams in indi.find_all("FAMS"):
+            ET.SubElement(p_el, "parentin", hlink=f"_{fams.value.strip('@')}")
+
+    for fam in doc.records_by_tag("FAM"):
+        fid = (fam.xref or "F0").strip("@")
+        f_el = ET.SubElement(families_el, "family", handle=f"_{fid}", id=fid)
+        husb = fam.find_first("HUSB")
+        wife = fam.find_first("WIFE")
+        if husb:
+            ET.SubElement(f_el, "father", hlink=f"_{husb.value.strip('@')}")
+        if wife:
+            ET.SubElement(f_el, "mother", hlink=f"_{wife.value.strip('@')}")
+        marr = fam.find_first("MARR")
+        if marr is not None:
+            eh = add_event(marr, "Marriage")
+            ET.SubElement(f_el, "eventref", hlink=eh, role="Family")
+        for chil in fam.find_all("CHIL"):
+            ET.SubElement(f_el, "childref", hlink=f"_{chil.value.strip('@')}")
+
+    ET.indent(root, space="  ")
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+def export_gedcom7(doc: GedcomDocument) -> str:
+    """Export parsed GEDCOM 5.5.1 document into experimental normalized GEDCOM 7.0 text.
+
+    Merges CONC lines onto their immediately preceding parent or CONT line in order.
+    """
+    lines: list[str] = [
+        "0 HEAD",
+        "1 GEDC",
+        "2 VERS 7.0",
+        "1 SOUR genealogy-research-skill",
+        f"2 VERS {__version__}",
+    ]
+
+    def emit(node: GedcomNode) -> None:
+        if node.tag in {"HEAD", "TRLR", "CHAR", "CONC", "CONT"}:
+            return
+        parts = [str(node.level)]
+        if node.xref:
+            parts.append(node.xref)
+        parts.append(node.tag)
+        if node.value:
+            parts.append(node.value)
+        lines.append(" ".join(parts))
+
+        for child in node.children:
+            if child.tag == "CONC":
+                lines[-1] = lines[-1] + child.value
+            elif child.tag == "CONT":
+                cont_line = f"{child.level} CONT" + (f" {child.value}" if child.value else "")
+                lines.append(cont_line)
+            else:
+                emit(child)
+
+    for rec in doc.records:
+        emit(rec)
+    lines.append("0 TRLR")
+    return "\n".join(lines) + "\n"
+
+
+def _referenced_media_relpaths(doc: GedcomDocument, media_dir_name: str) -> set[str]:
+    """Collect normalized relative FILE paths referenced by surviving OBJE nodes in doc."""
+    rels: set[str] = set()
+    prefix = f"{media_dir_name.rstrip('/')}/"
+
+    def _walk(node: GedcomNode) -> None:
+        if node.tag == "FILE" and node.value:
+            norm = node.value.strip().replace("\\", "/").lstrip("./")
+            if norm.startswith(prefix):
+                norm = norm[len(prefix) :]
+            if norm and ".." not in Path(norm).parts and not norm.startswith("/"):
+                rels.add(norm)
+        for child in node.children:
+            _walk(child)
+
+    for rec in doc.records:
+        _walk(rec)
+    return rels
+
+
+def build_bundle(
+    doc: GedcomDocument,
+    out_path: Path,
+    bundle_format: str,
+    media_dir: Path | None = None,
+    redact_living: bool = True,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Create a portable GEDZIP 7.0 (`.gdz`) or Gramps Package (`.gpkg`) archive."""
+    resolved_out = out_path.resolve()
+    media_files: list[Path] = []
+    if media_dir is not None:
+        if not media_dir.is_dir():
+            raise ValueError(f"Media directory not found: {media_dir}")
+        allowed_rels = _referenced_media_relpaths(doc, media_dir.name) if redact_living else None
+        for p in sorted(media_dir.rglob("*")):
+            if not p.is_file() or p.is_symlink() or p.name.startswith(".") or p.resolve() == resolved_out:
+                continue
+            rel_posix = p.relative_to(media_dir).as_posix()
+            if allowed_rels is not None and rel_posix not in allowed_rels:
+                continue
+            media_files.append(p)
+
+    summary = {
+        "format": bundle_format,
+        "output": str(out_path),
+        "media_files": len(media_files),
+        "dry_run": dry_run,
+    }
+    if dry_run:
+        return summary
+
+    if out_path.exists() and not force:
+        raise FileExistsError(f"Refusing to overwrite existing bundle without --force: {out_path}")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if bundle_format == "gdz":
+        ged7_bytes = export_gedcom7(doc).encode("utf-8")
+        with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("gedcom.ged", ged7_bytes)
+            if media_dir is not None:
+                for path in media_files:
+                    zf.write(path, arcname="media/" + path.relative_to(media_dir).as_posix())
+    elif bundle_format == "gpkg":
+        xml_bytes = export_gramps_xml(doc).encode("utf-8")
+
+        def _scrub_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
+            ti.uid = 0
+            ti.gid = 0
+            ti.uname = ""
+            ti.gname = ""
+            return ti
+
+        with tarfile.open(out_path, "w:gz") as tf:
+            info = _scrub_tarinfo(tarfile.TarInfo(name="data.gramps"))
+            info.size = len(xml_bytes)
+            tf.addfile(info, io.BytesIO(xml_bytes))
+            if media_dir is not None:
+                for path in media_files:
+                    tf.add(path, arcname="media/" + path.relative_to(media_dir).as_posix(), filter=_scrub_tarinfo)
+    else:
+        raise ValueError(f"Unsupported bundle format: {bundle_format}")
+    return summary
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=".tmp-", delete=False, encoding="utf-8") as tmp:
+        tmp.write(text)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp_path = Path(tmp.name)
+    os.replace(tmp_path, path)
+
+
+def record_update(
+    log_path: Path,
+    kind: str,
+    title: str,
+    summary: str,
+    people_ids: list[str] | None = None,
+    sources: list[str] | None = None,
+    update_date: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Atomically append a dated milestone entry to updates_log.json."""
+    existing: list[dict[str, Any]] = []
+    if log_path.exists():
+        loaded = json.loads(log_path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, list):
+            raise ValueError(f"Updates log {log_path} must be a JSON array")
+        existing = loaded
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    entry: dict[str, Any] = {
+        "id": f"u_{stamp}_{len(existing) + 1:03d}",
+        "date": update_date or date.today().isoformat(),
+        "kind": kind,
+        "title": title.strip(),
+        "summary": summary.strip(),
+        "people_ids": people_ids or [],
+        "sources": sources or [],
+    }
+    updated = [entry, *existing]
+    if not dry_run:
+        _atomic_write_text(log_path, json.dumps(updated, ensure_ascii=False, indent=2) + "\n")
+    return {"entry": entry, "total_entries": len(updated), "dry_run": dry_run}
+
+
+def _julian_to_jdn(year: int, month: int, day: int) -> int:
+    a = (14 - month) // 12
+    y = year + 4800 - a
+    m = month + 12 * a - 3
+    return day + (153 * m + 2) // 5 + 365 * y + y // 4 - 32083
+
+
+def _jdn_to_gregorian(jdn: int) -> date:
+    # Gregorian epoch JDN 1721426 == 0001-01-01
+    return date(1, 1, 1) + timedelta(days=jdn - 1721426)
+
+
+def _jdn_to_julian(jdn: int) -> tuple[int, int, int]:
+    c = jdn + 32082
+    d = (4 * c + 3) // 1461
+    e = c - (1461 * d) // 4
+    m = (5 * e + 2) // 153
+    day = e - (153 * m + 2) // 5 + 1
+    month = m + 3 - 12 * (m // 10)
+    year = d - 4800 + m // 10
+    return year, month, day
+
+
+def convert_calendar(iso_date: str, direction: str) -> dict[str, Any]:
+    """Convert exact YYYY-MM-DD between Julian (Old Style) and Gregorian (New Style)."""
+    parts = iso_date.strip().split("-")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        raise ValueError("Expected date in YYYY-MM-DD format")
+    y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
+    if direction == "julian-to-gregorian":
+        jdn = _julian_to_jdn(y, m, d)
+        if _jdn_to_julian(jdn) != (y, m, d):
+            raise ValueError(f"Invalid Julian calendar date: {iso_date}")
+        greg = _jdn_to_gregorian(jdn)
+        offset = _julian_to_jdn(greg.year, greg.month, greg.day) - jdn
+        return {
+            "input_calendar": "julian",
+            "input_date": iso_date,
+            "output_calendar": "gregorian",
+            "output_date": greg.isoformat(),
+            "offset_days": offset,
+        }
+    if direction == "gregorian-to-julian":
+        greg = date(y, m, d)
+        jdn = greg.toordinal() + 1721425
+        jy, jm, jd = _jdn_to_julian(jdn)
+        offset = _julian_to_jdn(y, m, d) - jdn
+        return {
+            "input_calendar": "gregorian",
+            "input_date": iso_date,
+            "output_calendar": "julian",
+            "output_date": f"{jy:04d}-{jm:02d}-{jd:02d}",
+            "offset_days": offset,
+        }
+    raise ValueError(f"Unsupported direction: {direction}")
+
+
+def append_research_log(
+    log_path: Path,
+    archive: str,
+    call_number: str,
+    years: str,
+    roles_indexed: str = "",
+    query_variants: list[str] | None = None,
+    outcome: str = "",
+    frames_read: str = "",
+    control_query: str = "",
+    status: str = "checked-negative",
+    rejected_reason: str = "",
+    person_id: str = "",
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Record a bounded archival search, negative-search check, or rejected-match entry."""
+    existing: list[dict[str, Any]] = []
+    if log_path.exists():
+        loaded = json.loads(log_path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, list):
+            raise ValueError(f"Research log {log_path} must be a JSON array")
+        existing = loaded
+    entry = {
+        "logged_at": datetime.now(timezone.utc).isoformat(),
+        "status": status.strip(),
+        "person_id": person_id.strip(),
+        "archive": archive.strip(),
+        "call_number": call_number.strip(),
+        "years": years.strip(),
+        "roles_indexed": roles_indexed.strip(),
+        "query_variants": query_variants or [],
+        "frames_read": frames_read.strip(),
+        "control_query": control_query.strip(),
+        "outcome": outcome.strip(),
+        "rejected_reason": rejected_reason.strip(),
+    }
+    updated = [*existing, entry]
+    if not dry_run:
+        _atomic_write_text(log_path, json.dumps(updated, ensure_ascii=False, indent=2) + "\n")
+    return {"entry": entry, "total_entries": len(updated), "dry_run": dry_run}
+
+
+def _safe_write_output(out_path: Path, content: str, input_path: Path | None, force: bool) -> None:
+    if input_path is not None and out_path.resolve() == input_path.resolve():
+        raise ValueError(f"Refusing to overwrite input file in place: {out_path}")
+    if out_path.exists() and not force:
+        raise FileExistsError(f"Output file already exists (pass --force to replace): {out_path}")
+    _atomic_write_text(out_path, content)
+
+
+def main(argv: list[str] | None = None) -> int:
+    configure_utf8_stdio()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_val = sub.add_parser("validate", help="Validate a GEDCOM 5.5.1 file")
+    p_val.add_argument("gedcom", type=Path)
+    p_val.add_argument("--reference-year", type=int, default=None)
+    p_val.add_argument("--summary", action="store_true", help="Print counts plus first 10 items per category")
+
+    p_man = sub.add_parser("manifest", help="Build SHA-256/MD5/dimension manifest for a media folder")
+    p_man.add_argument("media_dir", type=Path)
+    p_man.add_argument("--out", type=Path, default=None)
+    p_man.add_argument("--force", action="store_true")
+    p_man.add_argument("--dry-run", action="store_true")
+
+    p_vman = sub.add_parser("verify-manifest", help="Verify an existing media-manifest.json against disk")
+    p_vman.add_argument("manifest_file", type=Path)
+    p_vman.add_argument("--media-dir", type=Path, default=None)
+
+    p_exp = sub.add_parser("export", help="Export GEDCOM 5.5.1 to experimental Gramps XML or GEDCOM 7.0")
+    p_exp.add_argument("gedcom", type=Path)
+    p_exp.add_argument("--format", choices=["gramps-xml", "gedcom7"], required=True)
+    p_exp.add_argument("--out", type=Path, default=None)
+    p_exp.add_argument("--include-living", action="store_true", help="Disable default living-person redaction")
+    p_exp.add_argument("--reference-year", type=int, default=None)
+    p_exp.add_argument("--force", action="store_true")
+    p_exp.add_argument("--dry-run", action="store_true")
+
+    p_bun = sub.add_parser("bundle", help="Package GEDCOM + media into .gdz (GEDZIP) or .gpkg (Gramps Package)")
+    p_bun.add_argument("gedcom", type=Path)
+    p_bun.add_argument("--format", choices=["gdz", "gpkg"], required=True)
+    p_bun.add_argument("--media-dir", type=Path, default=None)
+    p_bun.add_argument("--out", type=Path, required=True)
+    p_bun.add_argument("--include-living", action="store_true", help="Disable default living-person redaction")
+    p_bun.add_argument("--reference-year", type=int, default=None)
+    p_bun.add_argument("--force", action="store_true")
+    p_bun.add_argument("--dry-run", action="store_true")
+
+    p_upd = sub.add_parser("record-update", help="Append a dated milestone to updates_log.json")
+    p_upd.add_argument("log_file", type=Path)
+    p_upd.add_argument("--kind", choices=["research", "family", "dna"], required=True)
+    p_upd.add_argument("--title", required=True)
+    p_upd.add_argument("--summary", required=True)
+    p_upd.add_argument("--people-id", action="append", default=[])
+    p_upd.add_argument("--source", action="append", default=[])
+    p_upd.add_argument("--date", default=None)
+    p_upd.add_argument("--dry-run", action="store_true")
+
+    p_cal = sub.add_parser("calendar", help="Convert YYYY-MM-DD between Julian (Old Style) and Gregorian (New Style)")
+    p_cal.add_argument("iso_date", help="Date in YYYY-MM-DD")
+    p_cal.add_argument("--to", choices=["gregorian", "julian"], required=True)
+
+    p_rlog = sub.add_parser("research-log", help="Record or list archival searches, negative checks, and gated leads")
+    p_rlog.add_argument("log_file", type=Path)
+    p_rlog.add_argument("--list", action="store_true", dest="list_entries", help="List existing entries from log_file")
+    p_rlog.add_argument("--archive", default="")
+    p_rlog.add_argument("--call-number", default="")
+    p_rlog.add_argument("--years", default="")
+    p_rlog.add_argument("--roles-indexed", default="")
+    p_rlog.add_argument("--person-id", default="", help="Optional GEDCOM @I...@ ID associated with this entry")
+    p_rlog.add_argument("--variant", action="append", default=[])
+    p_rlog.add_argument("--frames-read", default="")
+    p_rlog.add_argument("--control-query", default="")
+    p_rlog.add_argument(
+        "--status",
+        choices=["checked-negative", "found", "rejected-match", "gap", "not-digitized", "gated"],
+        default=None,
+    )
+    p_rlog.add_argument("--rejected-reason", default="")
+    p_rlog.add_argument("--outcome", default="")
+    p_rlog.add_argument("--dry-run", action="store_true")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "validate":
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            report = validate_gedcom(doc, reference_year=args.reference_year)
+            if args.summary:
+                report = {
+                    "valid": report["valid"],
+                    "counts": report["counts"],
+                    "errors_sample": report["errors"][:10],
+                    "warnings_sample": report["warnings"][:10],
+                    "homonym_candidates_sample": report["homonym_candidates"][:10],
+                    "unlinked_ids_sample": report["unlinked_ids"][:10],
+                }
+            sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            return 0 if report["valid"] else 1
+
+        if args.command == "manifest":
+            manifest = build_media_manifest(args.media_dir)
+            encoded = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+            if args.out and not args.dry_run:
+                _safe_write_output(args.out, encoded, None, args.force)
+                log.info("Wrote media manifest (%s files) to %s", manifest["file_count"], args.out)
+            else:
+                sys.stdout.write(encoded)
+            return 0
+
+        if args.command == "verify-manifest":
+            report = verify_media_manifest(args.manifest_file, media_dir=args.media_dir)
+            sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            return 0 if report["valid"] else 1
+
+        if args.command == "export":
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            if not args.include_living:
+                doc, n_redacted = redact_gedcom_document(doc, reference_year=args.reference_year)
+                log.info(
+                    "Redacted %s living/restricted individuals (pass --include-living for private backup)",
+                    n_redacted,
+                )
+            output = export_gramps_xml(doc) if args.format == "gramps-xml" else export_gedcom7(doc)
+            if args.out and not args.dry_run:
+                _safe_write_output(args.out, output, args.gedcom, args.force)
+                log.info("Exported %s to %s", args.format, args.out)
+            elif args.dry_run:
+                log.info("Dry-run: would export %s (%s bytes) to %s", args.format, len(output), args.out or "stdout")
+            else:
+                sys.stdout.write(output)
+            return 0
+
+        if args.command == "bundle":
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            if not args.include_living:
+                doc, n_redacted = redact_gedcom_document(doc, reference_year=args.reference_year)
+                log.info("Redacted %s living/restricted individuals in bundle", n_redacted)
+            if args.out.resolve() == args.gedcom.resolve():
+                raise ValueError("Refusing to overwrite input GEDCOM with bundle output")
+            result = build_bundle(
+                doc,
+                args.out,
+                args.format,
+                media_dir=args.media_dir,
+                redact_living=not args.include_living,
+                dry_run=args.dry_run,
+                force=args.force,
+            )
+            sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+            return 0
+
+        if args.command == "record-update":
+            result = record_update(
+                args.log_file,
+                kind=args.kind,
+                title=args.title,
+                summary=args.summary,
+                people_ids=args.people_id,
+                sources=args.source,
+                update_date=args.date,
+                dry_run=args.dry_run,
+            )
+            sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+            return 0
+
+        if args.command == "calendar":
+            direction = "julian-to-gregorian" if args.to == "gregorian" else "gregorian-to-julian"
+            result = convert_calendar(args.iso_date, direction)
+            sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+            return 0
+
+        if args.command == "research-log":
+            if args.list_entries:
+                entries = json.loads(args.log_file.read_text(encoding="utf-8")) if args.log_file.exists() else []
+                if args.status:
+                    entries = [e for e in entries if e.get("status") == args.status]
+                if args.person_id:
+                    entries = [e for e in entries if e.get("person_id") == args.person_id]
+                payload = {"count": len(entries), "entries": entries}
+                sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+                return 0
+            if not (args.archive and args.call_number and args.years and args.outcome):
+                raise ValueError(
+                    "Recording a research-log entry requires --archive, --call-number, --years, and --outcome"
+                )
+            result = append_research_log(
+                args.log_file,
+                archive=args.archive,
+                call_number=args.call_number,
+                years=args.years,
+                roles_indexed=args.roles_indexed,
+                query_variants=args.variant,
+                outcome=args.outcome,
+                frames_read=args.frames_read,
+                control_query=args.control_query,
+                status=args.status or "checked-negative",
+                rejected_reason=args.rejected_reason,
+                person_id=args.person_id,
+                dry_run=args.dry_run,
+            )
+            sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+            return 0
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        log.error("GEDCOM tool failed: %s", exc)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

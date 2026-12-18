@@ -1,0 +1,34 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+.DS_Store
+*.log
+
+# Local agent/harness runtime directories (keep tracked .*-plugin/ manifests)
+/.agents/
+/.codex/
+/.claude/
+/.cursor/
+/.gemini/
+
+# Protect against accidentally committing personal genealogy or DNA data
+*.ged
+*.ged7
+*.gdz
+*.gpkg
+*.gramps
+*.vcf
+*.vcf.gz
+atlas*.html
+media/
+inbox/
+research_log.json
+updates_log.json
+media-manifest.json
+!tests/fixtures/**

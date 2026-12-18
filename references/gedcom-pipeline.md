@@ -1,0 +1,91 @@
+# GEDCOM-first pipeline and static HTML atlas
+
+Use a single canonical **UTF-8 GEDCOM 5.5.1** file as the source of truth for the entire family tree, paired with a checksummed media manifest (`media-manifest.json`). Derive portable interchange formats (Gramps XML, GEDCOM 7.0) and the interactive static HTML atlas directly from the canonical GEDCOM so data never drifts across disconnected spreadsheets.
+
+## 1. Canonical GEDCOM 5.5.1 conventions
+
+- **Encoding:** UTF-8 (`1 CHAR UTF-8`, no BOM required).
+- **Stable IDs:** Keep `@I...@` (individuals), `@F...@` (families), `@S...@` (sources), and `@M...@` (media objects) stable across edits so external citations, DNA branch links, and relative feedback never break.
+- **Source citations & independence groups:** Attach `2 SOUR @S...@` with `3 PAGE <fond, op., d., l., act/entry>` and `2 NOTE Evidence: corroborated` on verified events (`BIRT`, `CHR`, `MARR`, `DEAT`, `BURI`, `RESI`, `EVEN`). Declare `1 NOTE Independence-Group: <group-id>` on each top-level `0 @S...@ SOUR` record (this is where `gedcom_tool.py validate` reads independence groups):
+  ```gedcom
+  0 @S1@ SOUR
+  1 TITL TsGA Moscow f. 203 op. 780 d. 123 (original metric scan)
+  1 NOTE Independence-Group: tsga-moscow-203-780-123
+  0 @S2@ SOUR
+  1 TITL Yandex Archive OCR index of TsGA Moscow f. 203 op. 780 d. 123
+  1 NOTE Independence-Group: tsga-moscow-203-780-123
+  ```
+- **Original vs normalized text:** Keep the primary working spelling in `1 NAME`, and record historical/dialect/pre-reform forms in `1 NAME` alternates (`2 TYPE aka`) or `NOTE`.
+- **Calendars:** Use GEDCOM `@#DJULIAN@` escape or explicit `NOTE` annotations when recording Old Style dates alongside Gregorian conversions.
+- **Living flag:** Mark known living people explicitly (e.g., `1 RESN privacy` or `1 NOTE Living: yes`), and treat any individual without a death/burial event born fewer than 105 years ago (or with an unknown birth year and living children/spouses) as potentially living.
+
+## 2. Deterministic validation (`scripts/gedcom_tool.py`)
+
+Run before every export, atlas build, or milestone:
+
+```bash
+python3 scripts/gedcom_tool.py validate path/to/family.ged
+```
+
+The validator checks:
+1. **Pointer integrity:** Every `FAMC`, `FAMS`, `HUSB`, `WIFE`, `CHIL`, `SOUR`, and `OBJE` reference resolves to an existing record, and reciprocal `INDI <-> FAM` links match.
+2. **Chronology sanity:** Birth after death, marriage before age 12 or after death, parent younger than 13 at child's birth, or mother older than 55 at child's birth.
+3. **Homonym detection:** Flags pairs of individuals with identical normalized surname + given name and birth years within 5 years, prompting explicit disambiguation.
+4. **Source coverage:** Reports unsourced vital events and missing source titles.
+5. **Living-person audit:** Lists individuals classified as living or potentially living so privacy isolation can be verified.
+
+## 3. Media manifest (SHA-256 and MD5)
+
+Store primary scans, photographs, and archival PDFs in a `media/` directory outside the skill, and maintain a deterministic checksum manifest:
+
+```bash
+python3 scripts/gedcom_tool.py manifest path/to/media --out path/to/media-manifest.json
+```
+
+Each entry records relative path, byte size, `sha256`, `md5`, and image pixel dimensions (`width`, `height`). Verify an existing manifest against disk at any time with:
+
+```bash
+python3 scripts/gedcom_tool.py verify-manifest path/to/media-manifest.json
+```
+
+## 4. Portable interchange exports & bundles (experimental subset)
+
+Export directly from the canonical GEDCOM 5.5.1 file (living/restricted individuals are **redacted by default** unless `--include-living` is explicitly passed for a private local backup):
+
+```bash
+# Experimental Gramps XML (.gramps.xml)
+python3 scripts/gedcom_tool.py export path/to/family.ged --format gramps-xml --out path/to/family.gramps.xml
+
+# Experimental GEDCOM 7.0 (.ged)
+python3 scripts/gedcom_tool.py export path/to/family.ged --format gedcom7 --out path/to/family.ged7.ged
+
+# Portable archives: GEDZIP 7.0 (.gdz) or Gramps Package (.gpkg)
+python3 scripts/gedcom_tool.py bundle path/to/family.ged --format gdz --media-dir path/to/media --out path/to/family.gdz
+```
+
+- **Important:** `export` (`gramps-xml`, `gedcom7`) and `bundle` implement an **experimental, lossy subset** (Gramps XML exports individuals, families, vital events, places, and source titles, while omitting citations/notes/media; GEDCOM 7.0 normalizes the header and merges `CONC` lines in order without full schema/media-type rewriting). Always retain the canonical GEDCOM 5.5.1 file as the archival master.
+- Use `scripts/gedcom_tool.py calendar <YYYY-MM-DD> --to gregorian|julian` for deterministic Old Style <-> New Style conversion, and `scripts/gedcom_tool.py research-log` to record bounded negative-search coverage.
+
+## 5. Interactive static HTML atlas (`scripts/build_atlas.py`)
+
+Generate a self-contained static HTML atlas for sharing with relatives or hosting on static pages:
+
+```bash
+python3 scripts/build_atlas.py path/to/family.ged \
+  --places path/to/places.json \
+  --updates path/to/updates_log.json \
+  --out path/to/atlas.html
+```
+
+The starter atlas includes four synchronized views:
+1. **Interactive Tree & Directory:** Filterable person index with parent/spouse/child navigation and source citations.
+2. **Geocoded Place Map:** Interactive SVG/coordinate map of ancestral settlements with linked residents and event counts (from optional `places.json` coordinates).
+3. **Military & Repression Timeline:** Chronological view of military service (`MILT`/WWI/WWII), repression/rehabilitation, and deportation events extracted from GEDCOM events and notes.
+4. **Updates Feed:** Dated changelog of archival discoveries, DNA confirmations, and reconciled relative submissions (`updates_log.json`, maintained via `scripts/gedcom_tool.py record-update`).
+
+### Privacy isolation for living people
+
+By default (living-person redaction is **on** unless `--include-living` is explicitly passed for private local-only review — never pass `--include-living` for shared or public editions):
+- Living and potentially living individuals (born < 105 years ago with no death/burial event, or marked `RESN privacy`) are replaced with `"Living"`.
+- Their exact birth dates, places, notes, media links, and timeline entries are stripped from the embedded JSON `<script>` payload so nothing leaks even via View Source or DevTools. Verify zero leakage with `verify_atlas_isolation()` in `scripts/build_atlas.py`.
+- Family topology (parent-child links) remains intact so relatives can navigate upward to deceased ancestors without exposing living family members.
