@@ -73,7 +73,7 @@ After installing the skill, open a dedicated folder for your family tree (outsid
 
 ### Run CLI helpers locally
 
-Requires Python 3.10+. Core scripts use the standard library only; `pillow` is optional for `scan_montage.py`, and `openpyxl` + `defusedxml` are optional for `.xlsx` files in `table_index.py`.
+Requires Python 3.11+. Core scripts use the standard library only; `pillow>=13.0.0` is optional for `scan_montage.py`, and `openpyxl` + `defusedxml` are optional for `.xlsx` files in `table_index.py`.
 
 ```bash
 # Validate a GEDCOM 5.5.1 file and inspect warnings/errors

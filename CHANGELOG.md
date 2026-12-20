@@ -2,6 +2,14 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [1.0.2] - 2026-12-20
+
+### Security
+- Require Pillow 13.0.0 or later for the imaging and development extras. This fixes a TIFF decoding issue that could expose memory in scan previews.
+
+### Changed
+- Local tools now require Python 3.11 or later. If you use Python 3.10, upgrade Python and recreate your environment before processing scans.
+
 ## [1.0.1] - 2026-12-18
 
 ### Added

@@ -3,7 +3,7 @@
 
 Adapted from ex-ussr-kinship-research (MIT License, Copyright (c) 2026 Denis Shiryaev).
 Also supports `--audit-only` to check filename-number gaps without Pillow.
-Creating JPEG contact strips requires Pillow (`pip install pillow`).
+Creating JPEG contact strips requires Pillow (`pip install "pillow>=13.0.0"`).
 """
 
 from __future__ import annotations

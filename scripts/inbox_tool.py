@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +29,7 @@ PATCH_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
 def _patch_id(payload: dict[str, Any]) -> str:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
     return f"p_{stamp}_{digest}"
 
@@ -53,7 +53,7 @@ def submit_patch(
         "basis": basis.strip(),
         "notes": notes.strip(),
         "status": "pending",
-        "submitted_at": datetime.now(timezone.utc).isoformat(),
+        "submitted_at": datetime.now(UTC).isoformat(),
     }
     pid = _patch_id(payload)
     payload["patch_id"] = pid
@@ -99,7 +99,7 @@ def archive_patch(
     data["status"] = "archived"
     data["resolution"] = resolution.strip()
     data["archival_source"] = archival_source.strip()
-    data["archived_at"] = datetime.now(timezone.utc).isoformat()
+    data["archived_at"] = datetime.now(UTC).isoformat()
     if not dry_run:
         archived_root.mkdir(parents=True, exist_ok=True)
         dst.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

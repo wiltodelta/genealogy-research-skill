@@ -2,10 +2,10 @@
 name: genealogy-research
 description: Use when researching family history, ancestors, parish metric books (метрические книги), revision lists (ревизские сказки), ZAGS/archive requests (ЗАГС / архівні запити), GEDCOM trees, DNA matches (IBD/VCF/Y-SNP/mtDNA), or historical scans across ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources. GEDCOM 5.5.1 single source of truth, interactive HTML atlas with living-person privacy isolation, crowdsourcing inbox, modern OCR, and strict anti-trap verification. Replies in the user's language. Excludes tracking living people, exposing current contacts or addresses, bypassing access controls or CAPTCHAs, and asserting biological kinship without independent confirmation.
 license: MIT
-compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.10+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
+compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "1.0.1"
+  version: "1.0.2"
   language: "en"
   reply_language: "user"
   region: "ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, diaspora"

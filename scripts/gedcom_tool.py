@@ -32,7 +32,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -972,7 +972,7 @@ def record_update(
             raise ValueError(f"Updates log {log_path} must be a JSON array")
         existing = loaded
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     entry: dict[str, Any] = {
         "id": f"u_{stamp}_{len(existing) + 1:03d}",
         "date": update_date or date.today().isoformat(),
@@ -1068,7 +1068,7 @@ def append_research_log(
             raise ValueError(f"Research log {log_path} must be a JSON array")
         existing = loaded
     entry = {
-        "logged_at": datetime.now(timezone.utc).isoformat(),
+        "logged_at": datetime.now(UTC).isoformat(),
         "status": status.strip(),
         "person_id": person_id.strip(),
         "archive": archive.strip(),
