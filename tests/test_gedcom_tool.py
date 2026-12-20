@@ -24,6 +24,7 @@ from scripts.gedcom_tool import (
     redact_gedcom_document,
     validate_gedcom,
     verify_media_manifest,
+    verify_restoration_manifest,
 )
 
 FIXTURE_GED = Path(__file__).parent / "fixtures" / "sample_family.ged"
@@ -348,3 +349,136 @@ def test_validate_honors_bef_aft_modifiers_and_historical_parent_living(tmp_path
     )
     assert main(["research-log", str(rlog), "--list", "--status", "gated"]) == 0
     assert main(["validate", str(FIXTURE_GED), "--summary"]) == 0
+
+
+def test_verify_restoration_manifest_and_bundle_includes_derivatives(tmp_path: Path) -> None:
+    import hashlib
+
+    archive = tmp_path / "archive"
+    orig = archive / "media" / "photos" / "ancestor.jpg"
+    rest = archive / "media" / "restored" / "ancestor.webp"
+    col = archive / "media" / "colorized" / "ancestor.webp"
+    living_orig = archive / "media" / "photos" / "living.jpg"
+    living_rest = archive / "media" / "restored" / "living.webp"
+    for p, data in (
+        (orig, b"ancestor-original-bytes"),
+        (rest, b"ancestor-restored-webp"),
+        (col, b"ancestor-colorized-webp"),
+        (living_orig, b"living-original-bytes"),
+        (living_rest, b"living-restored-webp"),
+    ):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+
+    def _sha(b: bytes) -> str:
+        return hashlib.sha256(b).hexdigest()
+
+    media_manifest = {
+        "items": [
+            {"rin": "M1", "rel_path": "media/photos/ancestor.jpg", "sha256": _sha(b"ancestor-original-bytes")},
+            {"rin": "M2", "rel_path": "media/photos/living.jpg", "sha256": _sha(b"living-original-bytes")},
+        ]
+    }
+    media_manifest_path = archive / "media_manifest.json"
+    media_manifest_path.write_text(json.dumps(media_manifest), encoding="utf-8")
+
+    rest_manifest = {
+        "schema_version": "1.0",
+        "default_view": "restored",
+        "entries": {
+            "M1": {
+                "rin": "M1",
+                "category": "family_historical_photo",
+                "source_rel_path": "media/photos/ancestor.jpg",
+                "source_sha256": _sha(b"ancestor-original-bytes"),
+                "model": "gemini-2.5-flash-image",
+                "approved_at": "2026-12-20T12:00:00Z",
+                "restored": {
+                    "rel_path": "media/restored/ancestor.webp",
+                    "width": 800,
+                    "height": 600,
+                    "bytes": len(b"ancestor-restored-webp"),
+                    "sha256": _sha(b"ancestor-restored-webp"),
+                },
+                "colorized": {
+                    "rel_path": "media/colorized/ancestor.webp",
+                    "width": 800,
+                    "height": 600,
+                    "bytes": len(b"ancestor-colorized-webp"),
+                    "sha256": _sha(b"ancestor-colorized-webp"),
+                },
+            }
+        },
+    }
+    rest_path = archive / "restoration_manifest.json"
+    rest_path.write_text(json.dumps(rest_manifest), encoding="utf-8")
+
+    ok = verify_restoration_manifest(rest_path, media_manifest_path=media_manifest_path, archive_root=archive)
+    assert ok["valid"] is True
+    assert ok["verified_derivatives"] == 2
+    assert (
+        main(
+            [
+                "verify-restorations",
+                str(rest_path),
+                "--media-manifest",
+                str(media_manifest_path),
+                "--archive-root",
+                str(archive),
+            ]
+        )
+        == 0
+    )
+
+    # Blocked category, wrong prefix, and SHA mismatch must fail
+    bad_manifest = json.loads(json.dumps(rest_manifest))
+    bad_manifest["entries"]["M1"]["category"] = "archival_document"
+    bad_manifest["entries"]["M1"]["restored"]["rel_path"] = "media/other/ancestor.webp"
+    bad_manifest["entries"]["M1"]["colorized"]["sha256"] = "0" * 64
+    bad_path = archive / "bad_restorations.json"
+    bad_path.write_text(json.dumps(bad_manifest), encoding="utf-8")
+    bad = verify_restoration_manifest(bad_path, media_manifest_path=media_manifest_path, archive_root=archive)
+    assert bad["valid"] is False
+    assert any("Blocked category" in e for e in bad["errors"])
+    assert any("media/restored/" in e for e in bad["errors"])
+    assert any("SHA-256 mismatch" in e for e in bad["errors"])
+    assert main(["verify-restorations", str(bad_path), "--archive-root", str(archive)]) == 1
+
+    # Bundle includes referenced restored/colorized derivatives for deceased, excludes living
+    ged = archive / "family.ged"
+    ged.write_text(
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n"
+        "0 @M1@ OBJE\n1 FILE media/photos/ancestor.jpg\n"
+        "0 @M2@ OBJE\n1 FILE media/photos/living.jpg\n"
+        "0 @I1@ INDI\n1 NAME Petr /Vetrov/\n1 BIRT\n2 DATE 1890\n1 DEAT\n2 DATE 1945\n1 OBJE @M1@\n"
+        "0 @I2@ INDI\n1 NAME Marina /Vetrova/\n1 BIRT\n2 DATE 1995\n1 OBJE @M2@\n"
+        "0 TRLR\n",
+        encoding="utf-8",
+    )
+    out_gdz = tmp_path / "export.gdz"
+    assert (
+        main(
+            [
+                "bundle",
+                str(ged),
+                "--format",
+                "gdz",
+                "--media-dir",
+                str(archive / "media"),
+                "--restorations",
+                str(rest_path),
+                "--out",
+                str(out_gdz),
+                "--reference-year",
+                "2026",
+            ]
+        )
+        == 0
+    )
+    with zipfile.ZipFile(out_gdz) as zf:
+        names = set(zf.namelist())
+    assert "media/photos/ancestor.jpg" in names
+    assert "media/restored/ancestor.webp" in names
+    assert "media/colorized/ancestor.webp" in names
+    assert "media/photos/living.jpg" not in names
+    assert "media/restored/living.webp" not in names

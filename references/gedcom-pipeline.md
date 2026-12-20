@@ -46,6 +46,7 @@ Each entry records relative path, byte size, `sha256`, `md5`, and image pixel di
 
 ```bash
 python3 scripts/gedcom_tool.py verify-manifest path/to/media-manifest.json
+python3 scripts/gedcom_tool.py verify-restorations path/to/restoration_manifest.json --media-manifest path/to/media_manifest.json
 ```
 
 ## 4. Portable interchange exports & bundles (experimental subset)
@@ -60,7 +61,7 @@ python3 scripts/gedcom_tool.py export path/to/family.ged --format gramps-xml --o
 python3 scripts/gedcom_tool.py export path/to/family.ged --format gedcom7 --out path/to/family.ged7.ged
 
 # Portable archives: GEDZIP 7.0 (.gdz) or Gramps Package (.gpkg)
-python3 scripts/gedcom_tool.py bundle path/to/family.ged --format gdz --media-dir path/to/media --out path/to/family.gdz
+python3 scripts/gedcom_tool.py bundle path/to/family.ged --format gdz --media-dir path/to/media --restorations path/to/restoration_manifest.json --out path/to/family.gdz
 ```
 
 - **Important:** `export` (`gramps-xml`, `gedcom7`) and `bundle` implement an **experimental, lossy subset** (Gramps XML exports individuals, families, vital events, places, and source titles, while omitting citations/notes/media; GEDCOM 7.0 normalizes the header and merges `CONC` lines in order without full schema/media-type rewriting). Always retain the canonical GEDCOM 5.5.1 file as the archival master.
@@ -74,7 +75,10 @@ Generate a self-contained static HTML atlas for sharing with relatives or hostin
 python3 scripts/build_atlas.py path/to/family.ged \
   --places path/to/places.json \
   --updates path/to/updates_log.json \
-  --out path/to/atlas.html
+  --restorations path/to/restoration_manifest.json \
+  --lang en \
+  --copy-media-from path/to/archive \
+  --out path/to/share_site/atlas.html
 ```
 
 The starter atlas includes four synchronized views:

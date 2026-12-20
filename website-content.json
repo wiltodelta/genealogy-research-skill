@@ -12,7 +12,11 @@
     ],
     [
       "Shareable family atlas",
-      "Build a standalone interactive HTML family tree with a place map, military and repression timeline, and dated updates feed where living relatives are automatically hidden before sharing."
+      "Build a standalone interactive HTML family tree with a place map, military and repression timeline, dated updates feed, and a photo lightbox that switches between restored, colorized, and original scans while hiding living relatives automatically."
+    ],
+    [
+      "Safe historical photo restoration",
+      "Classify archival photos before editing, strictly block metric books and documents from generative changes, run local OpenCV cleanup or two-step restoration and colorization with human review, and keep every canonical original untouched."
     ],
     [
       "Built for real archival traps",

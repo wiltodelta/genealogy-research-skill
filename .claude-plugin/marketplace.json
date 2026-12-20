@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Archival and genetic genealogy research skill and local CLI toolkit for ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources.",
-    "version": "1.0.2"
+    "version": "1.1.0"
   },
   "plugins": [
     {

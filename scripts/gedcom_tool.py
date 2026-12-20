@@ -23,11 +23,9 @@ import hashlib
 import io
 import json
 import logging
-import os
 import re
 import sys
 import tarfile
-import tempfile
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
@@ -37,10 +35,26 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import __version__, configure_utf8_stdio
+    from . import (
+        RESTORATION_BLOCKED_CATEGORIES,
+        __version__,
+        atomic_write_bytes,
+        configure_utf8_stdio,
+        file_sha256_and_size,
+        load_media_manifest_entries,
+        normalize_archive_rel_path,
+    )
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import __version__, configure_utf8_stdio
+    from scripts import (
+        RESTORATION_BLOCKED_CATEGORIES,
+        __version__,
+        atomic_write_bytes,
+        configure_utf8_stdio,
+        file_sha256_and_size,
+        load_media_manifest_entries,
+        normalize_archive_rel_path,
+    )
 
 log = logging.getLogger(__name__)
 
@@ -729,6 +743,122 @@ def verify_media_manifest(manifest_path: Path, media_dir: Path | None = None) ->
     }
 
 
+def _load_media_manifest_index(manifest_path: Path) -> dict[str, dict[str, Any]]:
+    return {
+        item["rin"]: {
+            "rin": item["rin"],
+            "rel_path": item["rel_path"],
+            "sha256": item.get("sha256"),
+        }
+        for item in load_media_manifest_entries(manifest_path)
+    }
+
+
+def verify_restoration_manifest(
+    restoration_manifest_path: Path,
+    media_manifest_path: Path | None = None,
+    archive_root: Path | None = None,
+) -> dict[str, Any]:
+    """Validate restoration_manifest.json parity, blocked categories, prefixes, and derivative checksums."""
+    data = json.loads(restoration_manifest_path.read_text(encoding="utf-8"))
+    root = (archive_root if archive_root is not None else restoration_manifest_path.parent).resolve()
+    errors: list[str] = []
+    verified_derivatives = 0
+
+    if not isinstance(data, dict):
+        return {"valid": False, "checked_entries": 0, "verified_derivatives": 0, "errors": ["Root must be an object"]}
+
+    if data.get("schema_version") != "1.0":
+        errors.append(f"Unsupported schema_version: {data.get('schema_version')!r} (expected '1.0')")
+    if data.get("default_view") not in {"original", "restored", "colorized"}:
+        errors.append(f"Invalid default_view: {data.get('default_view')!r}")
+
+    entries = data.get("entries")
+    if not isinstance(entries, dict):
+        errors.append("Missing or invalid 'entries' mapping")
+        return {"valid": False, "checked_entries": 0, "verified_derivatives": 0, "errors": errors}
+
+    media_by_rin = _load_media_manifest_index(media_manifest_path) if media_manifest_path is not None else None
+
+    for rin_key, entry in sorted(entries.items()):
+        if not isinstance(entry, dict):
+            errors.append(f"Entry {rin_key} is not a JSON object")
+            continue
+
+        entry_rin = str(entry.get("rin") or "")
+        if entry_rin != rin_key:
+            errors.append(f"Entry key {rin_key} does not match entry.rin {entry_rin!r}")
+
+        category = str(entry.get("category") or "")
+        if category in RESTORATION_BLOCKED_CATEGORIES:
+            errors.append(f"Blocked category '{category}' is forbidden in restoration manifest (RIN {rin_key})")
+
+        src_rel = str(entry.get("source_rel_path") or "")
+        src_sha = str(entry.get("source_sha256") or "")
+        if not src_rel or not src_sha:
+            errors.append(f"Entry {rin_key} missing source_rel_path or source_sha256")
+        else:
+            src_target = (root / src_rel).resolve()
+            if not src_target.is_file() or (src_target != root and root not in src_target.parents):
+                errors.append(f"Source file missing or escapes archive root for {rin_key}: {src_rel}")
+            else:
+                actual_src_sha, _ = file_sha256_and_size(src_target)
+                if actual_src_sha != src_sha:
+                    errors.append(f"Source SHA-256 mismatch for {rin_key}: {src_rel}")
+
+        if media_by_rin is not None:
+            m_entry = media_by_rin.get(rin_key)
+            if m_entry is None:
+                errors.append(f"RIN {rin_key} not found in media_manifest.json")
+            else:
+                if normalize_archive_rel_path(src_rel) != m_entry["rel_path"]:
+                    errors.append(
+                        f"Source path mismatch for {rin_key}: {src_rel} != {m_entry['rel_path']}"
+                    )
+                if m_entry.get("sha256") and m_entry["sha256"] != src_sha:
+                    errors.append(f"Source SHA-256 differs from media_manifest.json for {rin_key}")
+
+        found_variant = False
+        for variant, expected_prefix in (("restored", "media/restored/"), ("colorized", "media/colorized/")):
+            var_obj = entry.get(variant)
+            if var_obj is None:
+                continue
+            found_variant = True
+            if not isinstance(var_obj, dict):
+                errors.append(f"Entry {rin_key}.{variant} must be an object")
+                continue
+            rel = str(var_obj.get("rel_path") or "")
+            if not rel.startswith(expected_prefix):
+                errors.append(
+                    f"Entry {rin_key}.{variant}.rel_path must start with '{expected_prefix}': got {rel!r}"
+                )
+                continue
+            target = (root / rel).resolve()
+            if not target.is_file() or root not in target.parents:
+                errors.append(f"Derivative file missing or escapes archive root for {rin_key}.{variant}: {rel}")
+                continue
+            actual_sha, actual_size = file_sha256_and_size(target)
+            if var_obj.get("bytes") != actual_size:
+                errors.append(
+                    f"Derivative byte size mismatch for {rin_key}.{variant}: "
+                    f"expected {var_obj.get('bytes')}, got {actual_size}"
+                )
+            elif var_obj.get("sha256") != actual_sha:
+                errors.append(f"Derivative SHA-256 mismatch for {rin_key}.{variant}: {rel}")
+            else:
+                verified_derivatives += 1
+
+        if not found_variant:
+            errors.append(f"Entry {rin_key} has neither 'restored' nor 'colorized' derivative")
+
+    return {
+        "valid": not errors,
+        "checked_entries": len(entries),
+        "verified_derivatives": verified_derivatives,
+        "errors": errors,
+    }
+
+
 def export_gramps_xml(doc: GedcomDocument) -> str:
     """Export parsed GEDCOM 5.5.1 document into experimental Gramps XML 1.7.1 subset."""
     root = ET.Element("database", xmlns="http://gramps-project.org/xml/1.7.1/")
@@ -886,6 +1016,7 @@ def build_bundle(
     redact_living: bool = True,
     dry_run: bool = False,
     force: bool = False,
+    restorations_manifest: Path | None = None,
 ) -> dict[str, Any]:
     """Create a portable GEDZIP 7.0 (`.gdz`) or Gramps Package (`.gpkg`) archive."""
     resolved_out = out_path.resolve()
@@ -894,6 +1025,7 @@ def build_bundle(
         if not media_dir.is_dir():
             raise ValueError(f"Media directory not found: {media_dir}")
         allowed_rels = _referenced_media_relpaths(doc, media_dir.name) if redact_living else None
+        included_rels: set[str] = set()
         for p in sorted(media_dir.rglob("*")):
             if not p.is_file() or p.is_symlink() or p.name.startswith(".") or p.resolve() == resolved_out:
                 continue
@@ -901,6 +1033,35 @@ def build_bundle(
             if allowed_rels is not None and rel_posix not in allowed_rels:
                 continue
             media_files.append(p)
+            included_rels.add(rel_posix)
+
+        # Include referenced restored/colorized derivatives for every included (non-redacted) photo
+        if restorations_manifest is not None and restorations_manifest.is_file():
+            rest_data = json.loads(restorations_manifest.read_text(encoding="utf-8"))
+            seen_paths = {p.resolve() for p in media_files}
+            archive_root = media_dir.parent.resolve()
+            for entry in (rest_data.get("entries") or {}).values():
+                if not isinstance(entry, dict) or str(entry.get("category") or "") in RESTORATION_BLOCKED_CATEGORIES:
+                    continue
+                src_rel = str(entry.get("source_rel_path") or "").replace("\\", "/").lstrip("./")
+                src_under_media = src_rel.removeprefix(f"{media_dir.name}/")
+                if src_under_media not in included_rels:
+                    continue
+                for variant in ("restored", "colorized"):
+                    var_obj = entry.get(variant)
+                    if not isinstance(var_obj, dict) or not var_obj.get("rel_path"):
+                        continue
+                    var_rel = str(var_obj["rel_path"]).replace("\\", "/").lstrip("./")
+                    cand = (archive_root / var_rel).resolve()
+                    if (
+                        cand.is_file()
+                        and not cand.is_symlink()
+                        and media_dir.resolve() in cand.parents
+                        and cand not in seen_paths
+                        and cand != resolved_out
+                    ):
+                        media_files.append(cand)
+                        seen_paths.add(cand)
 
     summary = {
         "format": bundle_format,
@@ -945,13 +1106,7 @@ def build_bundle(
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=".tmp-", delete=False, encoding="utf-8") as tmp:
-        tmp.write(text)
-        tmp.flush()
-        os.fsync(tmp.fileno())
-        tmp_path = Path(tmp.name)
-    os.replace(tmp_path, path)
+    atomic_write_bytes(path, text.encode("utf-8"))
 
 
 def record_update(
@@ -1116,6 +1271,14 @@ def main(argv: list[str] | None = None) -> int:
     p_vman.add_argument("manifest_file", type=Path)
     p_vman.add_argument("--media-dir", type=Path, default=None)
 
+    p_vrest = sub.add_parser(
+        "verify-restorations",
+        help="Verify restoration_manifest.json source parity, blocked categories, prefixes, and checksums",
+    )
+    p_vrest.add_argument("restoration_manifest", type=Path)
+    p_vrest.add_argument("--media-manifest", type=Path, default=None)
+    p_vrest.add_argument("--archive-root", type=Path, default=None)
+
     p_exp = sub.add_parser("export", help="Export GEDCOM 5.5.1 to experimental Gramps XML or GEDCOM 7.0")
     p_exp.add_argument("gedcom", type=Path)
     p_exp.add_argument("--format", choices=["gramps-xml", "gedcom7"], required=True)
@@ -1129,6 +1292,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bun.add_argument("gedcom", type=Path)
     p_bun.add_argument("--format", choices=["gdz", "gpkg"], required=True)
     p_bun.add_argument("--media-dir", type=Path, default=None)
+    p_bun.add_argument("--restorations", type=Path, default=None, help="Optional restoration_manifest.json")
     p_bun.add_argument("--out", type=Path, required=True)
     p_bun.add_argument("--include-living", action="store_true", help="Disable default living-person redaction")
     p_bun.add_argument("--reference-year", type=int, default=None)
@@ -1201,6 +1365,15 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             return 0 if report["valid"] else 1
 
+        if args.command == "verify-restorations":
+            report = verify_restoration_manifest(
+                args.restoration_manifest,
+                media_manifest_path=args.media_manifest,
+                archive_root=args.archive_root,
+            )
+            sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            return 0 if report["valid"] else 1
+
         if args.command == "export":
             doc = parse_gedcom(read_gedcom_text(args.gedcom))
             if not args.include_living:
@@ -1234,6 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
                 redact_living=not args.include_living,
                 dry_run=args.dry_run,
                 force=args.force,
+                restorations_manifest=args.restorations,
             )
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
             return 0

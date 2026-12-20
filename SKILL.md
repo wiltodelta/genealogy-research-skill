@@ -5,7 +5,7 @@ license: MIT
 compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "1.0.2"
+  version: "1.1.0"
   language: "en"
   reply_language: "user"
   region: "ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, diaspora"
@@ -99,17 +99,19 @@ Genealogy research is inherently multi-sprint: each verified document uncovers n
 - Verify every oral claim against primary archival records; explicitly resolve common discrepancies (Old Style Julian vs New Style Gregorian 12-day 1800–1899 / 13-day 1900–1918 offsets, birth vs baptism day, surname shifts / married and adopted names, delayed/restored Soviet ZAGS acts).
 - Record both the family testimony and the primary record in GEDCOM notes/sources, archive the patch via `scripts/inbox_tool.py archive --inbox-dir <dir>`, and append a dated milestone to `updates_log.json` via `scripts/gedcom_tool.py record-update`.
 
-### 6. Validate, export, and publish
-- Re-validate the canonical GEDCOM and media manifest (`scripts/gedcom_tool.py validate` and `manifest`).
-- Export portable interchange files or archival bundles (`scripts/gedcom_tool.py export --format gramps-xml|gedcom7` and `bundle --format gdz|gpkg`).
-- Build the standalone interactive static HTML atlas (`scripts/build_atlas.py`) with interactive tree/person view, geocoded place map, military/repression timeline, updates feed, and default living-person redaction (never pass `--include-living` for shared/family-wide editions; confirm zero leakage in the rendered HTML and embedded JSON payload while preserving ancestor topology).
+### 6. Validate, restore historical portraits, export, and publish
+- For newly added historical portraits, follow `references/photo-restoration.md`: run `scripts/restore_photos.py inventory` (strictly blocking `archival_document` and `artwork_or_artifact`), run local deterministic `baseline` or user-approved two-step Gemini `restore` (`Pass 1` monochrome identity-locked -> `Pass 2` delicate colorization), require human visual QA before `promote` + `sync-cutouts`, and verify with `scripts/gedcom_tool.py verify-restorations`.
+- Re-validate the canonical GEDCOM and media manifests (`scripts/gedcom_tool.py validate`, `manifest`, and `verify-restorations`).
+- Export portable interchange files or archival bundles (`scripts/gedcom_tool.py export --format gramps-xml|gedcom7` and `bundle --format gdz|gpkg --restorations <restoration_manifest.json>`).
+- Build the standalone interactive static HTML atlas (`scripts/build_atlas.py --restorations <restoration_manifest.json>`) with interactive tree/person view, geocoded place map, military/repression timeline, updates feed, 3-way photo lightbox (`Original | Restored | Color` defaulting to `Restored`), and default living-person redaction (never pass `--include-living` for shared/family-wide editions; confirm zero leakage in the rendered HTML and embedded JSON payload while preserving ancestor topology).
 
 ## CLI helpers (`scripts/`)
 
 | Script | Purpose |
 |---|---|
 | `scripts/gedcom_tool.py` | Validate GEDCOM 5.5.1 (pointers, chronology, homonyms, independence groups, living, unlinked/orphaned media), build SHA-256/MD5/dimension media manifest, export Gramps XML & GEDCOM 7.0, bundle `.gdz` / `.gpkg`, `research-log` (incl. `rejected-match`), and `record-update` |
-| `scripts/build_atlas.py` | Build standalone static HTML atlas (tree, geocoded map, military/repression timeline, updates feed, multi-edition isolation, and automatic living-person redaction) |
+| `scripts/build_atlas.py` | Build standalone static HTML atlas (tree, geocoded map, military/repression timeline, updates feed, restored/colorized photo lightbox with `Original \| Restored \| Color` toggle, multi-edition isolation, and automatic living-person redaction) |
+| `scripts/restore_photos.py` | Historical photo classification (`inventory` with hard archival-document guard + HSV/CIELAB color check), deterministic OpenCV `baseline`, two-step Gemini/Nano Banana `restore`, WebP `promote`, and `sync-cutouts` |
 | `scripts/dna_triangulate.py` | IBD segment triangulation (standard + Familio), ICW shared-match clustering, parental subtraction (`subtract`), Y-SNP/mtDNA compatibility, raw VCF trio Mendelian verification & phasing, and ROH endogamy check |
 | `scripts/inbox_tool.py` | Relatives crowdsourcing inbox CLI (`submit`, `list`, `archive` with `--dry-run`) keeping unverified testimony separated until reconciled |
 | `scripts/find_sources.py` | Search `references/seed-sources.md` by region, record type, year, or keyword |
@@ -147,6 +149,7 @@ Load only the references relevant to the active task:
   - `references/germans-mennonites-diaspora.md` — Volga & Black Sea Germans, Mennonites, Personalbuch, EWZ57/58, emigration manifests, diaspora archives.
   - `references/familysearch-indexes.md` — FamilySearch targeted searches, unindexed DGS films, and offline GedcomX parsing.
   - `references/photo-search.md` — finding, dating, attributing, and storing historical photographs.
+  - `references/photo-restoration.md` — 7-category photo classification, strict archival-document exclusion, local OpenCV baseline, two-step Gemini/Nano Banana restoration, human visual QA gate, WebP promotion, and cutout sync.
 
 ## Attribution
 

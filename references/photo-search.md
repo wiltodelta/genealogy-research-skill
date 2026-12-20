@@ -35,3 +35,4 @@ Search for historical photographs alongside documentary records and index them i
 - Save the highest permitted resolution inside the project's `media/` directory with descriptive filenames and register every file in `media-manifest.json` (`scripts/gedcom_tool.py manifest`).
 - Exclude photos of living people from shared atlases unless explicitly authorized.
 - Ask explicit permission before uploading family photos to external enhancement, colorization, or recognition tools.
+- For safe non-destructive restoration and delicate colorization of historical family portraits (with strict archival-document exclusion, human visual QA, and WebP promotion), see `references/photo-restoration.md`.

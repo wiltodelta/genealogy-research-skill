@@ -2,6 +2,21 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [1.1.0] - 2026-12-20
+
+### Added
+- **Historical photo restoration & delicate colorization pipeline** (`scripts/restore_photos.py` + `tests/test_restore_photos.py`):
+  - `inventory`: classifies images under `media/photos/` into 7 categories with hard safety guards (`BLOCKED_CATEGORIES`) blocking `archival_document` and `artwork_or_artifact`, combined HSV + CIELAB (`a_std > 3.8`, `b_std > 5.5` on 256x256) color detection for warm-palette modern photos, and degradation hints (`sepia_or_yellowed`, 2D FFT `halftone_screen`, Laplacian `soft_focus_or_blur`, `low_resolution`).
+  - `baseline`: deterministic local OpenCV restoration (optional FFT halftone descreening, gentle NLM denoise, CLAHE, subtle unsharp mask, monochrome neutralization) with `--dry-run` and sidecar JSON provenance without modifying canonical originals.
+  - `restore`: two-step Gemini / Nano Banana (`gemini-2.5-flash-image`) pipeline (Pass 1 monochrome restoration with facial identity lock and vintage silver-gelatin grain; Pass 2 delicate period-accurate colorization built from Pass 1), reusing one `genai.Client` across a batch, refusing blocked categories even in `--dry-run`, and generating optional side-by-side HTML visual QA pages (`--qa-html`).
+  - `promote`: converts human-approved images into bounded-size WebP (`quality=88`, max `1600 px` long edge, hashed in memory via `BytesIO`) under `media/restored/` and `media/colorized/`, registering them in `restoration_manifest.json` (`schema_version: "1.0"`, `default_view: "restored"`).
+  - `sync-cutouts`: derives bounded `512x512` WebP avatar cutouts from promoted parent photos using `parent_rin` and `crops[].position` boxes.
+- **Atlas & archive integration**:
+  - `scripts/build_atlas.py`: optional `--restorations`, `--lang en|ru`, and `--copy-media-from` flags; attaches top-level `restorations` map without mutating `people[*].media`; uses `preferredMediaSrc(src)` across avatars, map cards, gallery thumbnails (`Restored · Color` / `ЧБ · Цвет` badge), and updates feed; adds localized 3-way photo lightbox (`Original | Restored | Color`) defaulting to `Restored` with a canonical-original disclaimer and automatic hiding for archival documents or photos without derivatives.
+  - `scripts/gedcom_tool.py`: new `verify-restorations` subcommand validating `restoration_manifest.json` source RIN/path/SHA-256 parity, blocked-category guards, path prefixes (`media/restored/`, `media/colorized/`), and derivative byte sizes/checksums; `bundle --restorations` includes referenced restored/colorized derivatives while excluding living people's media.
+- **Documentation**: added `references/photo-restoration.md` and updated `SKILL.md`, `references/gedcom-pipeline.md`, `references/photo-search.md`, `README.md`, `README.ru.md`, and `website-content.json`.
+- Optional `restoration` extra in `pyproject.toml` (`pillow`, `numpy`, `opencv-python-headless`, `google-genai`).
+
 ## [1.0.2] - 2026-12-20
 
 ### Security

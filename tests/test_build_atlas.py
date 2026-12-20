@@ -119,3 +119,107 @@ def test_atlas_redacts_living_name_inside_deceased_source_title(tmp_path: Path) 
     html = out_html.read_text(encoding="utf-8")
     assert "Kirill Sergeevich" not in html
     assert "Family archive of [Living]" in html
+
+
+def test_atlas_restorations_map_lightbox_localization_and_share_site_export(tmp_path: Path) -> None:
+    archive = tmp_path / "archive"
+    for rel, content in (
+        ("media/photos/ancestor.jpg", b"orig-ancestor"),
+        ("media/restored/ancestor.webp", b"rest-ancestor"),
+        ("media/colorized/ancestor.webp", b"col-ancestor"),
+        ("media/photos/living_rel.jpg", b"orig-living"),
+        ("media/restored/living_rel.webp", b"rest-living"),
+        ("media/photos/metric_doc.jpg", b"orig-doc"),
+    ):
+        p = archive / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content)
+
+    ged = archive / "family.ged"
+    ged.write_text(
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n"
+        "0 @M1@ OBJE\n1 FILE media/photos/ancestor.jpg\n1 TITL Ancestor Portrait\n"
+        "0 @M2@ OBJE\n1 FILE media/photos/living_rel.jpg\n1 TITL Living Portrait\n"
+        "0 @M3@ OBJE\n1 FILE media/photos/metric_doc.jpg\n1 TITL Metric Book\n"
+        "0 @I1@ INDI\n1 NAME Petr /Vetrov/\n1 BIRT\n2 DATE 1890\n1 DEAT\n2 DATE 1945\n1 OBJE @M1@\n1 OBJE @M3@\n"
+        "0 @I2@ INDI\n1 NAME Marina /Vetrova/\n1 BIRT\n2 DATE 1992\n1 OBJE @M2@\n"
+        "0 TRLR\n",
+        encoding="utf-8",
+    )
+    rest_manifest = {
+        "schema_version": "1.0",
+        "default_view": "restored",
+        "entries": {
+            "M1": {
+                "rin": "M1",
+                "category": "family_historical_photo",
+                "source_rel_path": "media/photos/ancestor.jpg",
+                "source_sha256": "deadbeef",
+                "restored": {"rel_path": "media/restored/ancestor.webp"},
+                "colorized": {"rel_path": "media/colorized/ancestor.webp"},
+            },
+            "M2": {
+                "rin": "M2",
+                "category": "family_historical_photo",
+                "source_rel_path": "media/photos/living_rel.jpg",
+                "source_sha256": "deadbeef",
+                "restored": {"rel_path": "media/restored/living_rel.webp"},
+            },
+            "M3": {
+                "rin": "M3",
+                "category": "archival_document",
+                "source_rel_path": "media/photos/metric_doc.jpg",
+                "source_sha256": "deadbeef",
+                "restored": {"rel_path": "media/restored/metric_doc.webp"},
+            },
+        },
+    }
+    rest_file = archive / "restoration_manifest.json"
+    rest_file.write_text(json.dumps(rest_manifest), encoding="utf-8")
+
+    # Data contract: people[*].media keeps canonical original src; top-level restorations holds derivatives
+    data = build_atlas_data(
+        parse_gedcom(ged.read_text(encoding="utf-8")),
+        redact_living=True,
+        reference_year=2026,
+        restorations_manifest=rest_manifest,
+        lang="ru",
+    )
+    p1 = next(p for p in data["people"] if p["id"] == "@I1@")
+    p2 = next(p for p in data["people"] if p["id"] == "@I2@")
+    assert [m["src"] for m in p1["media"]] == ["media/photos/ancestor.jpg", "media/photos/metric_doc.jpg"]
+    assert p2["media"] == []
+    assert data["restorations"] == {
+        "media/photos/ancestor.jpg": {
+            "restored_src": "media/restored/ancestor.webp",
+            "colorized_src": "media/colorized/ancestor.webp",
+        }
+    }
+
+    # CLI share-site export copies referenced originals + restored + colorized, never living media
+    share_dir = tmp_path / "share_site"
+    rc = main(
+        [
+            str(ged),
+            "--out",
+            str(share_dir / "index.html"),
+            "--restorations",
+            str(rest_file),
+            "--lang",
+            "ru",
+            "--copy-media-from",
+            str(archive),
+            "--reference-year",
+            "2026",
+        ]
+    )
+    assert rc == 0
+    html_out = (share_dir / "index.html").read_text(encoding="utf-8")
+    assert "preferredMediaSrc" in html_out
+    assert "ЧБ · Цвет" in html_out
+    assert "Оригинал" in html_out
+    assert (share_dir / "media/photos/ancestor.jpg").is_file()
+    assert (share_dir / "media/restored/ancestor.webp").is_file()
+    assert (share_dir / "media/colorized/ancestor.webp").is_file()
+    assert not (share_dir / "media/photos/living_rel.jpg").exists()
+    assert not (share_dir / "media/restored/living_rel.webp").exists()

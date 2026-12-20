@@ -16,12 +16,13 @@ import html
 import json
 import logging
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import configure_utf8_stdio
+    from . import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio
     from .gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -35,7 +36,7 @@ if __package__:
     )
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import configure_utf8_stdio
+    from scripts import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio
     from scripts.gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -146,6 +147,89 @@ def _redact_text(text: str, pattern: re.Pattern[str] | None) -> str:
     return pattern.sub("[Living]", text)
 
 
+def _extract_person_media(
+    indi: GedcomNode,
+    obje_by_xref: dict[str, dict[str, str]],
+    redaction_pattern: re.Pattern[str] | None,
+) -> list[dict[str, str]]:
+    """Extract canonical OBJE media references for a person without mutating paths."""
+    media: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for node in indi.find_all("OBJE"):
+        src = ""
+        title = ""
+        if node.value and node.value in obje_by_xref:
+            src = obje_by_xref[node.value]["src"]
+            title = obje_by_xref[node.value]["title"]
+        else:
+            src = _child_value(node, "FILE")
+            title = _child_value(node, "TITL")
+        src = src.replace("\\", "/").lstrip("./")
+        if src and src not in seen:
+            seen.add(src)
+            media.append(
+                {
+                    "src": src,
+                    "title": _redact_text(title, redaction_pattern),
+                }
+            )
+    return media
+
+
+def build_restorations_map(
+    restorations_manifest: dict[str, Any] | None,
+    blocked_sources: set[str] | None = None,
+) -> dict[str, dict[str, str]]:
+    """Build top-level `source_rel_path -> {restored_src, colorized_src}` map without mutating media items."""
+    if not isinstance(restorations_manifest, dict):
+        return {}
+    entries = restorations_manifest.get("entries")
+    if not isinstance(entries, dict):
+        return {}
+    blocked = blocked_sources or set()
+    mapping: dict[str, dict[str, str]] = {}
+    for entry in entries.values():
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("category") or "") in RESTORATION_BLOCKED_CATEGORIES:
+            continue
+        src = str(entry.get("source_rel_path") or "").replace("\\", "/").lstrip("./")
+        if not src or src in blocked:
+            continue
+        rec: dict[str, str] = {}
+        rest = entry.get("restored")
+        if isinstance(rest, dict) and rest.get("rel_path"):
+            rec["restored_src"] = str(rest["rel_path"]).replace("\\", "/").lstrip("./")
+        col = entry.get("colorized")
+        if isinstance(col, dict) and col.get("rel_path"):
+            rec["colorized_src"] = str(col["rel_path"]).replace("\\", "/").lstrip("./")
+        if rec:
+            mapping[src] = rec
+    return mapping
+
+
+def collect_referenced_media_paths(data: dict[str, Any]) -> list[str]:
+    """Return sorted unique relative paths of all referenced originals plus their restored/colorized derivatives."""
+    restorations: dict[str, dict[str, str]] = data.get("restorations") or {}
+    sources: set[str] = {
+        str(m.get("src") or "").strip()
+        for person in data.get("people") or []
+        for m in person.get("media") or []
+    } | {str(upd.get("media_src") or "").strip() for upd in data.get("updates") or []}
+    sources.discard("")
+
+    paths: set[str] = set(sources)
+    for src in sources:
+        deriv = restorations.get(src)
+        if not isinstance(deriv, dict):
+            continue
+        for key in ("restored_src", "colorized_src"):
+            val = deriv.get(key)
+            if val:
+                paths.add(str(val))
+    return sorted(paths)
+
+
 def build_atlas_data(
     doc: GedcomDocument,
     places_coords: dict[str, dict[str, float]] | None = None,
@@ -155,6 +239,8 @@ def build_atlas_data(
     edition: str = "shared",
     exclude_ids: set[str] | None = None,
     include_deceased_notes: bool = False,
+    restorations_manifest: dict[str, Any] | None = None,
+    lang: str = "en",
 ) -> dict[str, Any]:
     """Extract sanitized JSON payload for the interactive HTML atlas."""
     places_coords = places_coords or {}
@@ -173,11 +259,22 @@ def build_atlas_data(
             raw_title = titl.full_text() if titl else src.xref
             source_titles[src.xref] = _redact_text(raw_title, redaction_pattern)
 
+    obje_by_xref: dict[str, dict[str, str]] = {}
+    for obje in doc.records_by_tag("OBJE"):
+        if obje.xref:
+            obje_by_xref[obje.xref] = {
+                "src": _child_value(obje, "FILE").replace("\\", "/").lstrip("./"),
+                "title": _child_value(obje, "TITL"),
+            }
+
     living_or_excluded: set[str] = set(excluded)
+    living_media_paths: set[str] = set()
     for indi in doc.records_by_tag("INDI"):
         xref = indi.xref or ""
         if xref in excluded or (redact_living and is_living(indi, reference_year, doc)):
             living_or_excluded.add(xref)
+            for m in _extract_person_media(indi, obje_by_xref, None):
+                living_media_paths.add(m["src"])
 
     # Build clean families first (pruning excluded xrefs and hiding living marriage years)
     families: list[dict[str, Any]] = []
@@ -231,6 +328,7 @@ def build_atlas_data(
                     "fams": fams,
                     "sources": [],
                     "notes": [],
+                    "media": [],
                 }
             )
             continue
@@ -287,6 +385,8 @@ def build_atlas_data(
                         }
                     )
 
+        person_media = _extract_person_media(indi, obje_by_xref, redaction_pattern)
+
         people.append(
             {
                 "id": xref,
@@ -300,6 +400,7 @@ def build_atlas_data(
                 "fams": fams,
                 "sources": list(dict.fromkeys(cited_sources)),
                 "notes": notes,
+                "media": person_media,
             }
         )
 
@@ -312,14 +413,16 @@ def build_atlas_data(
         blob = f"{u.get('title', '')} {u.get('summary', '')}"
         if redaction_pattern is not None and redaction_pattern.search(blob):
             continue
-        safe_updates.append(
-            {
-                "date": str(u.get("date") or ""),
-                "kind": str(u.get("kind") or ""),
-                "title": str(u.get("title") or "Update"),
-                "summary": str(u.get("summary") or ""),
-            }
-        )
+        safe_entry: dict[str, Any] = {
+            "date": str(u.get("date") or ""),
+            "kind": str(u.get("kind") or ""),
+            "title": str(u.get("title") or "Update"),
+            "summary": str(u.get("summary") or ""),
+        }
+        media_src = str(u.get("media_src") or "").replace("\\", "/").lstrip("./")
+        if media_src and media_src not in living_media_paths:
+            safe_entry["media_src"] = media_src
+        safe_updates.append(safe_entry)
 
     places_list: list[dict[str, Any]] = []
     for place_name, count in sorted(place_counts.items()):
@@ -334,15 +437,18 @@ def build_atlas_data(
         )
 
     timeline.sort(key=lambda item: (item["year"] is None, item["year"] or 9999, item["person_name"]))
+    restorations_map = build_restorations_map(restorations_manifest, blocked_sources=living_media_paths)
 
     return {
         "edition": edition,
+        "lang": lang if lang in {"en", "ru"} else "en",
         "privacy_redacted": redact_living,
         "people": people,
         "families": families,
         "places": places_list,
         "timeline": timeline,
         "updates": safe_updates,
+        "restorations": restorations_map,
     }
 
 
@@ -365,12 +471,13 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
     """Render standalone single-file HTML atlas using safe DOM APIs (zero innerHTML with user data)."""
     payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     safe_title = html.escape(title)
+    page_lang = "ru" if data.get("lang") == "ru" else "en"
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{page_lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:;">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%231f3347'/></svg>">
 <title>{safe_title}</title>
 <style>
@@ -387,10 +494,26 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   input.search {{ width: 100%; max-width: 380px; padding: 0.5rem 0.75rem; margin-bottom: 1rem; border: 1px solid #c5cfd8; border-radius: 6px; }}
   .card {{ border-top: 1px solid #eef1f5; padding: 0.75rem 0; }}
   .card.highlight {{ background: #f0f6fc; padding: 0.75rem; border-radius: 6px; }}
+  .card-head {{ display: flex; align-items: center; gap: 0.75rem; }}
+  .avatar {{ width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 1px solid #d9e0e7; cursor: pointer; flex-shrink: 0; }}
+  .avatar-sm {{ width: 28px; height: 28px; border-radius: 50%; object-fit: cover; border: 1px solid #d9e0e7; cursor: pointer; vertical-align: middle; margin-right: 0.35rem; }}
+  .gallery {{ display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }}
+  .thumb-btn {{ position: relative; border: 1px solid #d9e0e7; border-radius: 6px; padding: 0; background: #fff; cursor: pointer; overflow: hidden; }}
+  .thumb-btn img {{ display: block; width: 72px; height: 72px; object-fit: cover; }}
+  .thumb-badge {{ position: absolute; bottom: 2px; left: 2px; right: 2px; background: rgba(31,51,71,0.85); color: #fff; font-size: 0.65rem; padding: 1px 3px; border-radius: 3px; text-align: center; }}
   .muted {{ color: #5c6b7a; font-size: 0.9rem; margin-top: 0.2rem; }}
   .badge {{ display: inline-block; background: #e8eef5; color: #1f3347; border-radius: 4px; padding: 0.1rem 0.45rem; font-size: 0.8rem; margin-left: 0.35rem; }}
   .rel-link {{ background: none; border: none; color: #1d5b96; text-decoration: underline; cursor: pointer; padding: 0 0.25rem 0 0; font: inherit; }}
   svg.map {{ width: 100%; height: 320px; background: #f0f4f8; border: 1px solid #d9e0e7; border-radius: 6px; }}
+  .lightbox {{ position: fixed; inset: 0; background: rgba(15, 23, 34, 0.85); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }}
+  .lightbox.open {{ display: flex; }}
+  .lightbox-box {{ background: #fff; border-radius: 10px; max-width: 90vw; max-height: 90vh; padding: 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.65rem; }}
+  .lightbox-box img {{ max-width: 82vw; max-height: 68vh; border-radius: 4px; object-fit: contain; }}
+  .lightbox-top {{ width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }}
+  .segmented {{ display: inline-flex; border: 1px solid #c5cfd8; border-radius: 6px; overflow: hidden; }}
+  .segmented button {{ border: none; background: #fff; padding: 0.35rem 0.75rem; cursor: pointer; font-size: 0.85rem; }}
+  .segmented button.active {{ background: #1f3347; color: #fff; }}
+  .disclaimer {{ font-size: 0.78rem; color: #5c6b7a; background: #f0f4f8; border-radius: 4px; padding: 0.25rem 0.55rem; }}
 </style>
 </head>
 <body>
@@ -420,12 +543,110 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
     <div id="updates-list"></div>
   </section>
 </main>
+<div id="photo-lightbox" class="lightbox" role="dialog" aria-modal="true">
+  <div class="lightbox-box">
+    <div class="lightbox-top">
+      <strong id="lightbox-title"></strong>
+      <button id="lightbox-close" type="button">Close</button>
+    </div>
+    <div id="lightbox-toggle" class="segmented" hidden></div>
+    <img id="lightbox-img" alt="">
+    <div id="lightbox-disclaimer" class="disclaimer" hidden></div>
+  </div>
+</div>
 <script id="atlas-data" type="application/json">{payload}</script>
 <script>
 const DATA = JSON.parse(document.getElementById("atlas-data").textContent);
 const PEOPLE_BY_ID = Object.fromEntries(DATA.people.map(p => [p.id, p]));
 const FAM_BY_ID = Object.fromEntries(DATA.families.map(f => [f.id, f]));
+const RESTORATIONS = DATA.restorations || {{}};
+const UI_STRINGS = DATA.lang === "ru"
+  ? {{
+      original: "Оригинал",
+      restored: "Реставрация",
+      color: "Цвет",
+      badgeBoth: "ЧБ · Цвет",
+      badgeRestored: "ЧБ",
+      badgeColor: "Цвет",
+      disclaimer: "Реставрированная копия — канонический оригинал сохранён и доступен по клику."
+    }}
+  : {{
+      original: "Original",
+      restored: "Restored",
+      color: "Color",
+      badgeBoth: "Restored · Color",
+      badgeRestored: "Restored",
+      badgeColor: "Color",
+      disclaimer: "Restored derivative — canonical original is preserved and accessible on click."
+    }};
 let FOCUSED_ID = null;
+
+function preferredMediaSrc(src) {{
+  if (!src) return src;
+  const entry = RESTORATIONS[src];
+  if (!entry) return src;
+  return entry.restored_src || entry.colorized_src || src;
+}}
+
+function restorationBadgeText(src) {{
+  const entry = RESTORATIONS[src];
+  if (!entry) return "";
+  if (entry.restored_src && entry.colorized_src) return UI_STRINGS.badgeBoth;
+  if (entry.restored_src) return UI_STRINGS.badgeRestored;
+  if (entry.colorized_src) return UI_STRINGS.badgeColor;
+  return "";
+}}
+
+const lightboxEl = document.getElementById("photo-lightbox");
+const lightboxImg = document.getElementById("lightbox-img");
+const lightboxTitle = document.getElementById("lightbox-title");
+const lightboxToggle = document.getElementById("lightbox-toggle");
+const lightboxDisclaimer = document.getElementById("lightbox-disclaimer");
+
+function openLightbox(canonicalSrc, title) {{
+  const deriv = RESTORATIONS[canonicalSrc] || null;
+  lightboxTitle.textContent = title || canonicalSrc;
+  lightboxToggle.textContent = "";
+
+  const variants = [];
+  if (deriv && (deriv.restored_src || deriv.colorized_src)) {{
+    variants.push({{ key: "original", label: UI_STRINGS.original, src: canonicalSrc }});
+    if (deriv.restored_src) variants.push({{ key: "restored", label: UI_STRINGS.restored, src: deriv.restored_src }});
+    if (deriv.colorized_src) variants.push({{ key: "color", label: UI_STRINGS.color, src: deriv.colorized_src }});
+  }}
+
+  if (variants.length > 1) {{
+    const defaultKey = deriv.restored_src ? "restored" : "color";
+    lightboxToggle.hidden = false;
+    lightboxDisclaimer.hidden = false;
+    lightboxDisclaimer.textContent = UI_STRINGS.disclaimer;
+    variants.forEach(v => {{
+      const btn = el("button", v.key === defaultKey ? "active" : "", v.label);
+      btn.type = "button";
+      btn.dataset.variant = v.key;
+      btn.addEventListener("click", () => {{
+        lightboxToggle.querySelectorAll("button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        lightboxImg.src = v.src;
+        lightboxDisclaimer.hidden = v.key === "original";
+      }});
+      lightboxToggle.appendChild(btn);
+    }});
+    const initial = variants.find(v => v.key === defaultKey) || variants[0];
+    lightboxImg.src = initial.src;
+  }} else {{
+    lightboxToggle.hidden = true;
+    lightboxDisclaimer.hidden = true;
+    lightboxImg.src = canonicalSrc;
+  }}
+  lightboxImg.alt = title || "";
+  lightboxEl.classList.add("open");
+}}
+
+document.getElementById("lightbox-close").addEventListener("click", () => lightboxEl.classList.remove("open"));
+lightboxEl.addEventListener("click", e => {{
+  if (e.target === lightboxEl) lightboxEl.classList.remove("open");
+}});
 
 document.getElementById("summary-line").textContent =
   `${{DATA.people.length}} individuals | ${{DATA.families.length}} families | ${{DATA.places.length}} places | Edition: ${{DATA.edition}} | Living privacy: ${{DATA.privacy_redacted ? "redacted" : "full"}}`;
@@ -481,11 +702,21 @@ function renderPeople(filterText = "") {{
     .forEach(p => {{
       const card = el("div", p.id === FOCUSED_ID ? "card highlight" : "card");
       card.id = "person-" + p.id;
+      const head = el("div", "card-head");
+      if (p.media && p.media.length) {{
+        const avatar = document.createElement("img");
+        avatar.className = "avatar";
+        avatar.src = preferredMediaSrc(p.media[0].src);
+        avatar.alt = p.name;
+        avatar.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+        head.appendChild(avatar);
+      }}
       const titleRow = el("div");
       titleRow.appendChild(el("strong", "", p.name));
       const years = p.living ? "Living" : `${{p.birth_year || "?"}} - ${{p.death_year || "?"}}`;
       titleRow.appendChild(el("span", "badge", years));
-      card.appendChild(titleRow);
+      head.appendChild(titleRow);
+      card.appendChild(head);
 
       const places = [p.birth_place, p.death_place].filter(Boolean).join(" -> ");
       if (places) card.appendChild(el("div", "muted", places));
@@ -514,6 +745,22 @@ function renderPeople(filterText = "") {{
 
       if (p.sources && p.sources.length) {{
         card.appendChild(el("div", "muted", "Sources: " + p.sources.join("; ")));
+      }}
+      if (p.media && p.media.length) {{
+        const gallery = el("div", "gallery");
+        p.media.forEach(m => {{
+          const btn = el("button", "thumb-btn");
+          btn.type = "button";
+          const img = document.createElement("img");
+          img.src = preferredMediaSrc(m.src);
+          img.alt = m.title || p.name;
+          btn.appendChild(img);
+          const btext = restorationBadgeText(m.src);
+          if (btext) btn.appendChild(el("span", "thumb-badge", btext));
+          btn.addEventListener("click", () => openLightbox(m.src, m.title || p.name));
+          gallery.appendChild(btn);
+        }});
+        card.appendChild(gallery);
       }}
       root.appendChild(card);
     }});
@@ -549,7 +796,22 @@ if (geocoded.length) {{
   }});
 }}
 DATA.places.forEach(p => {{
-  placeList.appendChild(el("div", "card", `${{p.name}} (${{p.count}} events)`));
+  const card = el("div", "card");
+  card.appendChild(el("div", "", `${{p.name}} (${{p.count}} events)`));
+  const residents = DATA.people.filter(person => (person.birth_place === p.name || person.death_place === p.name) && person.media && person.media.length);
+  if (residents.length) {{
+    const row = el("div", "muted");
+    residents.slice(0, 6).forEach(person => {{
+      const img = document.createElement("img");
+      img.className = "avatar-sm";
+      img.src = preferredMediaSrc(person.media[0].src);
+      img.alt = person.name;
+      img.addEventListener("click", () => openLightbox(person.media[0].src, person.media[0].title || person.name));
+      row.appendChild(img);
+    }});
+    card.appendChild(row);
+  }}
+  placeList.appendChild(card);
 }});
 
 const tl = document.getElementById("timeline-list");
@@ -573,6 +835,14 @@ if (!DATA.updates.length) {{
 }} else {{
   DATA.updates.forEach(u => {{
     const card = el("div", "card");
+    if (u.media_src) {{
+      const img = document.createElement("img");
+      img.className = "avatar-sm";
+      img.src = preferredMediaSrc(u.media_src);
+      img.alt = u.title || "Update";
+      img.addEventListener("click", () => openLightbox(u.media_src, u.title || "Update"));
+      card.appendChild(img);
+    }}
     if (u.date) card.appendChild(el("span", "badge", u.date));
     card.appendChild(document.createTextNode(" "));
     card.appendChild(el("strong", "", u.title || "Update"));
@@ -586,6 +856,26 @@ if (!DATA.updates.length) {{
 """
 
 
+def _copy_referenced_media_for_share_site(data: dict[str, Any], source_root: Path, out_dir: Path) -> int:
+    """Copy referenced original, restored, and colorized media files into a static share-site output folder."""
+    src_root = source_root.resolve()
+    dest_root = out_dir.resolve()
+    copied = 0
+    for rel in collect_referenced_media_paths(data):
+        src_path = (src_root / rel).resolve()
+        if not src_path.is_file() or src_root not in src_path.parents:
+            continue
+        dest_path = (dest_root / rel).resolve()
+        if dest_root not in dest_path.parents:
+            continue
+        if dest_path == src_path:
+            continue
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_path, dest_path)
+        copied += 1
+    return copied
+
+
 def main(argv: list[str] | None = None) -> int:
     configure_utf8_stdio()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -595,6 +885,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--title", default="Family History Atlas", help="Atlas page title")
     parser.add_argument("--places", type=Path, default=None, help="Optional JSON mapping place names to {lat, lon}")
     parser.add_argument("--updates", type=Path, default=None, help="Optional JSON array of dated update entries")
+    parser.add_argument(
+        "--restorations",
+        type=Path,
+        default=None,
+        help="Optional restoration_manifest.json mapping canonical photos to restored/colorized WebP derivatives",
+    )
+    parser.add_argument("--lang", choices=("en", "ru"), default="en", help="Atlas UI language (en or ru)")
+    parser.add_argument(
+        "--copy-media-from",
+        type=Path,
+        default=None,
+        help="Optional archive root from which to copy referenced original, restored, and colorized media next to --out",
+    )
     parser.add_argument("--edition", default="shared", help="Edition label for isolated builds")
     parser.add_argument("--exclude-id", action="append", default=[], help="Exclude specific @I...@ IDs from this edition")
     parser.add_argument("--include-living", action="store_true", help="Disable default living-person privacy redaction")
@@ -614,6 +917,9 @@ def main(argv: list[str] | None = None) -> int:
         doc = parse_gedcom(read_gedcom_text(args.gedcom))
         places = json.loads(args.places.read_text(encoding="utf-8")) if args.places else {}
         updates = json.loads(args.updates.read_text(encoding="utf-8")) if args.updates else []
+        restorations_manifest = (
+            json.loads(args.restorations.read_text(encoding="utf-8")) if args.restorations else None
+        )
         excluded = set(args.exclude_id)
         redact_living = not args.include_living
 
@@ -626,6 +932,8 @@ def main(argv: list[str] | None = None) -> int:
             edition=args.edition,
             exclude_ids=excluded,
             include_deceased_notes=args.include_deceased_notes,
+            restorations_manifest=restorations_manifest,
+            lang=args.lang,
         )
         html_text = render_atlas_html(data, title=args.title)
 
@@ -643,6 +951,7 @@ def main(argv: list[str] | None = None) -> int:
                         or person["birth_year"] is not None
                         or person["death_year"] is not None
                         or person["notes"]
+                        or person["media"]
                     )
                 ):
                     raise ValueError(f"Privacy isolation check failed; living record {pxref} not redacted")
@@ -655,6 +964,9 @@ def main(argv: list[str] | None = None) -> int:
 
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(html_text, encoding="utf-8")
+        if args.copy_media_from is not None:
+            copied = _copy_referenced_media_for_share_site(data, args.copy_media_from, args.out.parent)
+            log.info("Copied %s referenced media/derivative files for share site", copied)
         log.info("Built HTML atlas at %s (%s individuals)", args.out, len(data["people"]))
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:
