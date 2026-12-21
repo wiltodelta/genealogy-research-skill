@@ -2,9 +2,53 @@
 
 by [Victor Kuznetsov](https://wiltodelta.com/) · [Project page](https://wiltodelta.com/projects/genealogy-research-skill/) · [Russian (README.ru.md)](README.ru.md)
 
-An open-source archival and genetic genealogy skill for AI coding and chat agents (**Claude Code**, **Codex**, **Cursor**, **Antigravity**, **OpenClaw / Clawdbot**, and **Grok Build**), covering ex-USSR, Russian Empire, Ukraine, Belarus, Baltics, Moldova, Caucasus, Central Asia, and diaspora research.
+Trace ancestors through archival records and cite each event in GEDCOM. This skill works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot and Grok Build.
 
-Built around a **GEDCOM 5.5.1 single source of truth**, integrated **DNA triangulation**, a **relatives crowdsourcing loop**, **modern neural-OCR archive workflows**, and **field-proven anti-trap verification rules**. Contains strictly **zero personal data** — all examples and tests run on synthetic fixtures.
+## Which Petr Vetrov belongs in the tree?
+
+Our fictional family remembers Petr Ivanovich Vetrov from Sosnovka. The 1892 parish register lists two boys named Petr Vetrov.
+
+| Folio | Birth as recorded | Parents | Father's village |
+| --- | --- | --- | --- |
+| [14](tests/fixtures/sample_htr_page.txt) | March 12 | Ivan and Marfa | Sosnovka |
+| [15](tests/fixtures/folio_15.txt) | May 8 | Pavel and Darya | Zarechnoe |
+
+Searching the handwriting transcripts for Ветров finds the older spelling Вѣтровъ. Folio 14 reads “Иванъ Вѣтровъ” and “Марѳа Васильева”. On a real scan, compare the clerk's handwriting across nearby entries, especially the ѳ in Marfa (Марфа). Both transcripts here are synthetic.
+
+Folio 14 fits the village and patronymic. Ivanovich means son of Ivan. Folio 15 gives different parents and a different birthday. Keep that entry separate. For an independent check, look for the groom's father in Petr and Elena's marriage record.
+
+In the [sample GEDCOM](tests/fixtures/sample_family.ged), replace Petr's approximate birth year with the recorded date (`@I1@`) and cite the collection, inventory, file and folio on the birth event. The marriage and child in the tree come from separate events in the example.
+
+```diff
+ 1 BIRT
+-2 DATE ABT 1892
++2 DATE 12 MAR 1892
+ 2 PLAC Sosnovka, Synthetic Uezd
++2 SOUR @S1@
++3 PAGE f. 10, op. 1, d. 5, l. 14
+```
+
+```mermaid
+flowchart TD
+    P["Petr Vetrov"] --> A["Alexey Vetrov"]
+    E["Elena Gromova"] --> A
+```
+
+### Install and run the example
+
+Choose one [skill installation method](#install-as-an-agent-skill-recommended). To run just the example, you only need Git and Python 3.11 or later.
+
+```bash
+git clone https://github.com/wiltodelta/genealogy-research-skill.git
+cd genealogy-research-skill
+python3 scripts/htr_search.py --term Ветров tests/fixtures/sample_htr_page.txt tests/fixtures/folio_15.txt
+python3 scripts/gedcom_tool.py validate tests/fixtures/sample_family.ged
+python3 scripts/build_atlas.py tests/fixtures/sample_family.ged --out atlas.html
+```
+
+Search returns both folios. Validation reads the completed GEDCOM. The missing birth citation warning concerns the private person `@I4@`. Open `atlas.html` in a browser and follow Alexey's link to Petr to see the folio 14 citation.
+
+The skill also supports DNA triangulation and research across the Russian Empire, former USSR (including Ukraine, Belarus, the Baltics, Moldova, the Caucasus and Central Asia) and diaspora communities.
 
 ## Architecture
 
@@ -58,7 +102,8 @@ After installing the skill, open a dedicated folder for your family tree (outsid
   ```
 - **Claude Code plugin marketplace:**
   ```text
-  /plugin install genealogy-research --marketplace wiltodelta/genealogy-research-skill
+  /plugin marketplace add wiltodelta/genealogy-research-skill
+  /plugin install genealogy-research@genealogy-research
   ```
 - **Manual `git clone`:**
   ```bash
