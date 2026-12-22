@@ -1,6 +1,6 @@
 # genealogy-research-skill
 
-by [Victor Kuznetsov](https://wiltodelta.com/) · [Project page](https://wiltodelta.com/projects/genealogy-research-skill/) · [Russian (README.ru.md)](README.ru.md)
+by [Victor Kuznetsov](https://wiltodelta.com/) · [Project page](https://wiltodelta.com/projects/genealogy-research-skill/) · [Russian (README.ru.md)](README.ru.md) · [Terms of use](TERMS.md) · [Privacy policy](PRIVACY.md)
 
 Trace ancestors through archival records and cite each event in GEDCOM. This skill works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot and Grok Build.
 
