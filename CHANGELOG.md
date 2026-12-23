@@ -2,6 +2,19 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [1.2.0] - 2026-12-23
+
+### Added
+- **Generic 4-tier prioritized frontier crawler** (`scripts/frontier_crawler.py` + `tests/test_frontier_crawler.py` + `references/autonomous-frontier.md`):
+  - Works on any standard UTF-8 GEDCOM 5.5.1 file using Python stdlib only for HTTP (`urllib.request`, optional `Pillow`), anchored on one or more focal `--roots` IDs.
+  - Enforces four strict priority tiers (`direct_discover` -> `direct_enrich` -> `side_discover` -> `side_enrich`): direct ancestors of all focal users first, people discovery before heavy detail fetches, and undirected BFS distance ordering for collateral branches.
+  - Built-in verification gates: `P31=Q5` human check, biological parent-child age gap (`14-75` years), pre-1918 Julian-to-Gregorian date conversion, deduplication by Wikidata QID and `(given, surname, birth_year +-1)`, Commons `imageinfo` (`iiurlwidth=900`) open-license portrait verification with a multilingual non-portrait filename filter, atomic state persistence (`frontier_state.json`), and `--dry-run` default (`--apply` required to write).
+  - Documents scheduled agentic frontier workflows (isolated detached git worktree, unrestricted archival/web source discovery within safety rules, and human-in-the-loop CAPTCHA/login handoff via `attention.json`).
+- **Museum, Commons, and WWII archival workflows**:
+  - `references/photo-search.md`: Goskatalog RF (`goskatalog.ru`) museum portrait search & GEDCOM single-line title sanitization, plus Wikimedia Commons `imageinfo` (`iiurlwidth=900`) and multilingual non-portrait avatar filtering.
+  - `references/modern-archives.md`: lightweight Next.js SSR (`__NEXT_DATA__`) batch triage for `yandex.ru/archive/search` and complementary WWII verification via `1418museum.ru` and `poisk.re`.
+  - `references/gedcom-pipeline.md`: wave-based GEDCOM quality audit checklist (pre-1918 Julian -> Gregorian standardization, `DEAT Y` cleanup, single-line tag sanitization, and portrait avatar audit).
+
 ## [1.1.0] - 2026-12-20
 
 ### Added

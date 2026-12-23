@@ -1,6 +1,6 @@
 [project]
 name = "genealogy-research-skill"
-version = "1.1.0"
+version = "1.2.0"
 description = "Open-source archival and genetic genealogy research skill for ex-USSR, Russian Empire, Ukraine, Belarus, Baltics, Moldova, Caucasus, Central Asia, and diaspora sources."
 readme = "README.md"
 license = { file = "LICENSE" }

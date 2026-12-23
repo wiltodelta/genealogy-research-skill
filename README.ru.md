@@ -114,6 +114,10 @@ python3 scripts/dna_triangulate.py trio-vcf tests/fixtures/sample_trio.vcf
 
 # Нечёткий поиск по дореформенной кириллице (PAGE XML, ALTO, JSON, TXT)
 python3 scripts/htr_search.py tests/fixtures/sample_htr_page.txt --term "Ветров|Вѣтров"
+
+# Непрерывное 4-эшелонное расширение графа (по умолчанию --dry-run)
+python3 scripts/frontier_crawler.py status --gedcom tests/fixtures/sample_family.ged --roots I1
+python3 scripts/frontier_crawler.py run --gedcom tests/fixtures/sample_family.ged --roots I1 --batch 25 --max-new 80
 ```
 
 ### Проверка и разработка

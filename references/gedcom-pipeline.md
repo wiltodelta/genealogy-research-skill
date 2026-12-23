@@ -17,6 +17,11 @@ Use a single canonical **UTF-8 GEDCOM 5.5.1** file as the source of truth for th
   ```
 - **Original vs normalized text:** Keep the primary working spelling in `1 NAME`, and record historical/dialect/pre-reform forms in `1 NAME` alternates (`2 TYPE aka`) or `NOTE`.
 - **Calendars:** Use GEDCOM `@#DJULIAN@` escape or explicit `NOTE` annotations when recording Old Style dates alongside Gregorian conversions.
+- **Wave-based GEDCOM quality audit:** Periodically run a dedicated hygiene pass across the canonical `.ged` file:
+  1. Standardize pre-1918 Russian Empire Julian dates to Gregorian (New Style: `+12` days for 1800–1899, `+13` days for 1900–1917; verify with `scripts/gedcom_tool.py calendar`) while preserving the original Old Style date in a `NOTE`.
+  2. Replace bare `1 DEAT Y` placeholders whenever an exact death date or death year is recorded, and verify no person born before ~1915 is accidentally left without a death indicator in shared atlases.
+  3. Sanitize single-line tags (`1 NAME`, `2 TITL`, `2 PLAC`, `1 OCCU`, `1 NOTE`): collapse embedded newlines from copied museum/archive captions so GEDCOM 5.5.1 line structure stays valid.
+  4. Audit avatar/portrait assignments so non-portrait media (scans, graves, coats of arms, buildings) never replace personal portraits.
 - **Living flag:** Mark known living people explicitly (e.g., `1 RESN privacy` or `1 NOTE Living: yes`), and treat any individual without a death/burial event born fewer than 105 years ago (or with an unknown birth year and living children/spouses) as potentially living.
 
 ## 2. Deterministic validation (`scripts/gedcom_tool.py`)

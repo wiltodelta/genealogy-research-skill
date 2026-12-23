@@ -7,6 +7,7 @@ Practical procedures for modern neural-OCR archives, military portals, regional 
 Yandex Archive ("Поиск по архивам") indexes handwritten metric books, confession rolls, revision lists, and 20th-century lists from **TsGA Moscow (ЦГА Москвы)**, **TsGAMO (ЦГАМО)**, **GAVO (ГАВО)**, and dozens of regional archives.
 
 - **Query strategy:** Search with short surname roots + locality or given name, testing both modern and pre-reform forms (`Ветров` / `Вѣтров`, `Ефим` / `Евфимий`, `Фёдор` / `Феодор`). Because HTR confuses `о/а`, `и/н/п`, `т/ш`, and `в/б`, test phonetic/visual variants when a known parish returns zero.
+- **Lightweight SSR extraction:** When `https://yandex.ru/archive/search` is directly reachable without triggering an interactive challenge, the search endpoint returns Next.js server-rendered HTML containing structured results inside its embedded `__NEXT_DATA__` JSON payload. Parsing that payload with polite pacing lets you batch-triage candidate fonds and folios without browser overhead, then open the winning scans for full visual reading.
 - **Filter by archive, fond, and year range** once you identify the parish's call number (`фонд / опись / дело`).
 - **Verify on the scan:** Yandex Archive highlights the matched word on the page image. Always read the full entry (left and right columns of the spread), check the page's annual/month heading, and record the exact `archive / fond / opis / delo / frame (кадр)` citation.
 - **Negative-search discipline:** Missing a surname in Yandex OCR never proves absence from the book; handwriting degradation, ink bleed, and gutter folds cause high miss rates. For critical years, browse the parish section frame by frame.
@@ -18,6 +19,10 @@ Yandex Archive ("Поиск по архивам") indexes handwritten metric boo
 - Inspect **all document types** separately: `Учётно-послужная картотека (УПК)`, award lists (`наградные листы`), casualty reports (`донесения о безвозвратных потерях`), hospital/evacuation records, and military commissariat (`военкомат`) call-up cards.
 - **Anti-trap:** Casualty lists often misspell surnames, villages, and next-of-kin names. Always open the original scan, read the full next-of-kin column (often naming mother or wife and exact village/street), and check whether two cards with similar names belong to homonyms from different villages.
 - All records derived from one TsAMO dossier or mirrored across `pamyat-naroda.ru`, `podvignaroda.ru`, and `obd-memorial.ru` share one `independence_group`.
+
+### Complementary WWII portals (`1418museum.ru` and `poisk.re`)
+- **`1418museum.ru` (*Дорога памяти*):** Frequently hosts family-uploaded wartime portraits and exact birth/death dates missing from TsAMO award cards. Always cross-check the soldier's unit, birthplace, and patronymic against `pamyat-naroda.ru` before accepting a portrait — homonym uploads are common.
+- **`poisk.re`:** Useful secondary aggregator for quick date/unit/birthplace lookup and cross-checking spelling variants across Soviet wartime databases; treat hits as leads and corroborate against primary TsAMO scans.
 
 ### `gwar.mil.ru` (WWI)
 - Use `scripts/gwar.py` with the isolated Russian Trusted Root CA bundle (`scripts/ca/`) so TLS verification stays strict without modifying the OS trust store.

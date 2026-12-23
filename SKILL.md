@@ -5,7 +5,7 @@ license: MIT
 compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "1.1.0"
+  version: "1.2.0"
   language: "en"
   reply_language: "user"
   region: "ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, diaspora"
@@ -121,6 +121,7 @@ Genealogy research is inherently multi-sprint: each verified document uncovers n
 | `scripts/bulk_ocr.py` | Resumable, pluggable bulk OCR runner (custom VLM/neural `--cmd`, optional `macos-vision` on macOS, or fallback) writing per-frame transcripts for `htr_search.py` |
 | `scripts/scan_montage.py` | Build numbered contact strips from unindexed scan runs and audit filename-number gaps |
 | `scripts/familysearch_gedcomx.py` | Parse saved FamilySearch GedcomX JSON records offline, preserving person/record/image ARKs and citations |
+| `scripts/frontier_crawler.py` | Generic 4-tier prioritized Wikidata/Commons frontier crawler (`direct_discover` -> `direct_enrich` -> `side_discover` -> `side_enrich`) anchored on all focal `--roots`, with biological/license/non-portrait gates and dry-run default |
 
 ## Reference map
 
@@ -129,6 +130,7 @@ Load only the references relevant to the active task:
 - **Core methodology & architecture:**
   - `references/anti-trap-verification.md` — role-coverage checks, full revision returns + end-of-village transfers, independence groups, primary scan priority, homonym purging, calendar traps.
   - `references/gedcom-pipeline.md` — GEDCOM 5.5.1 single source of truth, media SHA-256/MD5 manifest, validation rules, Gramps XML / GEDCOM 7.0 / `.gdz` / `.gpkg` export, static HTML atlas & living-person privacy.
+  - `references/autonomous-frontier.md` — continuous 4-tier frontier expansion & enrichment (`direct_discover` -> `direct_enrich` -> `side_discover` -> `side_enrich`), multi-user roots, hybrid agentic + batch crawling, and human-in-the-loop CAPTCHA/login handoff.
   - `references/dna-genealogy.md` — 23andMe, MyHeritage, Familio, FTDNA, GEDmatch, raw VCF trio verification & phasing, ROH, ICW, Y-SNP, mtDNA, IBD triangulation tied to archival branches.
   - `references/relatives-crowdsourcing.md` — intake of family stories/corrections/photos, archival verification, Old Style birth vs baptism, surname shifts, publishing updates.
   - `references/modern-archives.md` — Yandex Archive neural OCR, Pamyat Naroda / TsAMO, GWAR, regional AIS portals (neural-OCR & paid passes), FamilySearch unindexed films, printed directories & local-history OCR.
