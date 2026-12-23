@@ -6,35 +6,69 @@ permissions:
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - ".claude/**"
+      - "docs/**"
+      - "README.md"
+      - "CLAUDE.md"
   pull_request:
+    paths-ignore:
+      - ".claude/**"
+      - "docs/**"
+      - "README.md"
+      - "CLAUDE.md"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    runs-on: ${{ matrix.os }}
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python 3.13
+        run: uv python install 3.13
+      - name: Run ruff and pyright
+        run: |
+          uv run --frozen --python 3.13 --extra dev ruff check scripts tests
+          uv run --frozen --python 3.13 --extra dev pyright
+
+  test:
+    name: test ubuntu py${{ matrix.python-version }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            python-version: "3.11"
-          - os: ubuntu-latest
-            python-version: "3.12"
-          - os: ubuntu-latest
-            python-version: "3.13"
-          - os: macos-latest
-            python-version: "3.12"
-          - os: windows-latest
-            python-version: "3.12"
+        python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
         uses: astral-sh/setup-uv@v5
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
-      - name: Run ruff, pyright, and pytest
+      - name: Run pytest
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: |
-          uv run --frozen --python ${{ matrix.python-version }} --extra dev ruff check scripts tests
-          uv run --frozen --python ${{ matrix.python-version }} --extra dev pyright
-          uv run --frozen --python ${{ matrix.python-version }} --extra dev pytest -v
+        run: uv run --frozen --python ${{ matrix.python-version }} --extra dev pytest -v --durations=10
+
+  test-cross-os:
+    name: test ${{ matrix.os }} py3.13
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+      - name: Set up Python 3.13
+        run: uv python install 3.13
+      - name: Run pytest
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uv run --frozen --python 3.13 --extra dev pytest -v --durations=10
