@@ -514,6 +514,11 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .segmented button {{ border: none; background: #fff; padding: 0.35rem 0.75rem; cursor: pointer; font-size: 0.85rem; }}
   .segmented button.active {{ background: #1f3347; color: #fff; }}
   .disclaimer {{ font-size: 0.78rem; color: #5c6b7a; background: #f0f4f8; border-radius: 4px; padding: 0.25rem 0.55rem; }}
+  .photo-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.9rem; }}
+  .photo-card {{ background: #fff; border: 1px solid #d9e1e8; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }}
+  .photo-card img {{ width: 100%; height: 190px; object-fit: cover; cursor: pointer; display: block; }}
+  .photo-card-body {{ padding: 0.55rem 0.7rem; display: flex; flex-direction: column; gap: 0.2rem; }}
+  .photo-card-name {{ font-weight: 600; font-size: 0.9rem; background: none; border: none; padding: 0; text-align: left; color: #1f3347; cursor: pointer; }}
 </style>
 </head>
 <body>
@@ -523,6 +528,7 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
 </header>
 <nav>
   <button class="active" data-tab="tree">Tree &amp; Directory</button>
+  <button data-tab="gallery">Photo Gallery</button>
   <button data-tab="map">Place Map</button>
   <button data-tab="timeline">Military &amp; Repression Timeline</button>
   <button data-tab="updates">Updates Feed</button>
@@ -531,6 +537,10 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   <section id="panel-tree" class="panel active">
     <input id="search-box" class="search" type="search" placeholder="Filter people by name or place...">
     <div id="people-list"></div>
+  </section>
+  <section id="panel-gallery" class="panel">
+    <input id="gallery-search" class="search" type="search" placeholder="Filter photo gallery by name...">
+    <div id="photo-gallery-grid" class="photo-grid"></div>
   </section>
   <section id="panel-map" class="panel">
     <svg id="place-map" class="map" viewBox="0 0 600 300"></svg>
@@ -767,6 +777,39 @@ function renderPeople(filterText = "") {{
 }}
 document.getElementById("search-box").addEventListener("input", e => renderPeople(e.target.value));
 renderPeople();
+
+function renderPhotoGallery(filterText = "") {{
+  const q = filterText.trim().toLowerCase();
+  const grid = document.getElementById("photo-gallery-grid");
+  grid.textContent = "";
+  const withPhotos = DATA.people.filter(
+    p => !p.living && p.media && p.media.length && (!q || p.name.toLowerCase().includes(q))
+  );
+  if (!withPhotos.length) {{
+    grid.appendChild(el("p", "muted", "No ancestor portraits available."));
+    return;
+  }}
+  withPhotos.forEach(p => {{
+    const card = el("div", "photo-card");
+    const img = document.createElement("img");
+    img.src = preferredMediaSrc(p.media[0].src);
+    img.alt = p.name;
+    img.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+    card.appendChild(img);
+    const body = el("div", "photo-card-body");
+    const nameBtn = el("button", "photo-card-name", p.name);
+    nameBtn.type = "button";
+    nameBtn.addEventListener("click", () => focusPerson(p.id));
+    body.appendChild(nameBtn);
+    body.appendChild(el("div", "muted", `${{p.birth_year || "?"}} - ${{p.death_year || "?"}}`));
+    const btext = restorationBadgeText(p.media[0].src);
+    if (btext) body.appendChild(el("span", "badge", btext));
+    card.appendChild(body);
+    grid.appendChild(card);
+  }});
+}}
+document.getElementById("gallery-search").addEventListener("input", e => renderPhotoGallery(e.target.value));
+renderPhotoGallery();
 
 const mapSvg = document.getElementById("place-map");
 const placeList = document.getElementById("place-list");

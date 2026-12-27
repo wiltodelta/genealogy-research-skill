@@ -2,6 +2,24 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [2.0.0] - 2026-12-27
+
+### Added — Global Edition
+- **Worldwide modular regional guides (`references/`):**
+  - `references/north-america.md` (US & Canada: NARA, 1950 Census, Chronicling America, Reclaim The Records, SS-5, Library and Archives Canada, BAnQ).
+  - `references/uk-ireland.md` (FreeBMD/FreeREG/FreeCEN, GRO, TNA UK, ScotlandsPeople, IrishGenealogy.ie, NLI Catholic registers).
+  - `references/western-northern-europe.md` (France *Archives Départementales*, Germany/Austria Matricula Online, Italy Portale Antenati, Spain PARES, Netherlands/Belgium Open Archives & WieWasWie, Sweden Riksarkivet, Norway Digitalarkivet).
+  - `references/latin-america-middle-east-asia-africa.md` (Latin America double-surname rules & FamilySearch/PARES, Ottoman State Archives, Israel State Archives, Chinese *Jiapu*, Japanese *Koseki*, Korean *Jokbo*, Indian Panda/FIBIS, North Africa ANOM, South Africa NASA/eGGSA).
+- **World-class methodology & ecosystem guides:**
+  - `references/methodology-gps-fan.md` (BCG Genealogical Proof Standard, FAN Club method, and FamilySearch Full-Text Search AI-HTR workflow).
+  - `references/oral-history-interviews.md` (structured elder interview question bank, audio/voice-note intake, `oral-testimony` grading, and privacy/consent rules).
+  - `references/mcp-ecosystem.md` (seamless interoperability with Gramps, Open Archives, WikiTree, Geneanet, Geni, and GEDKeeper MCP servers plus Domorium, Topola, Betty, Tropy, and Zotero).
+- **Structured JSON/CSV exports & printable reports (`scripts/gedcom_tool.py`):**
+  - `export --format json|csv` preserving fuzzy GEDCOM dates with default living-person redaction.
+  - `report --root @I...@ --format ahnentafel|family-book` generating printable Markdown Ahnentafel tables and generation-by-generation Family History Books.
+- **Interactive HTML Atlas v2 Photo Gallery (`scripts/build_atlas.py`):**
+  - Added dedicated **Photo Gallery** tab (`#panel-gallery`) with live search, `preferredMediaSrc` restored/colorized badges, lightbox viewing, click-to-jump-to-person, and automatic living-person exclusion.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

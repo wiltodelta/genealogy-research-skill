@@ -1,14 +1,14 @@
 ---
 name: genealogy-research
-description: Use when researching family history, ancestors, parish metric books (метрические книги), revision lists (ревизские сказки), ZAGS/archive requests (ЗАГС / архівні запити), GEDCOM trees, DNA matches (IBD/VCF/Y-SNP/mtDNA), or historical scans across ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources. GEDCOM 5.5.1 single source of truth, interactive HTML atlas with living-person privacy isolation, crowdsourcing inbox, modern OCR, and strict anti-trap verification. Replies in the user's language. Excludes tracking living people, exposing current contacts or addresses, bypassing access controls or CAPTCHAs, and asserting biological kinship without independent confirmation.
+description: Global archival and genetic genealogy research skill for anyone tracing family history worldwide (North America, UK/Ireland, Western/Northern/Eastern Europe, ex-USSR/Russian Empire, Latin America, Middle East, Asia, Africa, and diaspora). GEDCOM 5.5.1 single source of truth, BCG GPS & FAN Club methodology, oral history interviews, interactive HTML atlas with photo gallery and living-person redaction, DNA triangulation, historical photo restoration, 4-tier frontier crawler, and printable Ahnentafel/Family Book reports. Replies in the user's language. Excludes tracking living people, exposing current contacts or addresses, bypassing access controls or CAPTCHAs, and asserting biological kinship without independent confirmation.
 license: MIT
 compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "1.3.0"
+  version: "2.0.0"
   language: "en"
   reply_language: "user"
-  region: "ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, diaspora"
+  region: "Global (North America, UK/Ireland, Western/Northern/Eastern Europe, ex-USSR/Russian Empire, Latin America, Middle East, Asia, Africa, diaspora)"
   openclaw:
     requires:
       bins:
@@ -109,8 +109,8 @@ Genealogy research is inherently multi-sprint: each verified document uncovers n
 
 | Script | Purpose |
 |---|---|
-| `scripts/gedcom_tool.py` | Validate GEDCOM 5.5.1 (pointers, chronology, homonyms, independence groups, living, unlinked/orphaned media), build SHA-256/MD5/dimension media manifest, export Gramps XML & GEDCOM 7.0, bundle `.gdz` / `.gpkg`, `research-log` (incl. `rejected-match`), and `record-update` |
-| `scripts/build_atlas.py` | Build standalone static HTML atlas (tree, geocoded map, military/repression timeline, updates feed, restored/colorized photo lightbox with `Original \| Restored \| Color` toggle, multi-edition isolation, and automatic living-person redaction) |
+| `scripts/gedcom_tool.py` | Validate GEDCOM 5.5.1 (pointers, cycles, calendar dates, chronology, homonyms, independence groups, living, unlinked/orphaned media), build SHA-256/MD5/dimension media manifest, export Gramps XML / GEDCOM 7.0 / JSON / CSV, printable `report` (`ahnentafel`, `family-book`), bundle `.gdz` / `.gpkg`, `research-log`, and `record-update` |
+| `scripts/build_atlas.py` | Build standalone static HTML atlas (tree, Photo Gallery view, geocoded map, military/repression timeline, updates feed, restored/colorized photo lightbox with `Original \| Restored \| Color` toggle, multi-edition isolation, and automatic living-person redaction) |
 | `scripts/restore_photos.py` | Historical photo classification (`inventory` with hard archival-document guard + HSV/CIELAB color check), deterministic OpenCV `baseline`, two-step Gemini/Nano Banana `restore`, WebP `promote`, and `sync-cutouts` |
 | `scripts/dna_triangulate.py` | IBD segment triangulation (standard + Familio), ICW shared-match clustering, parental subtraction (`subtract`), Y-SNP/mtDNA compatibility, raw VCF trio Mendelian verification & phasing, and ROH endogamy check |
 | `scripts/inbox_tool.py` | Relatives crowdsourcing inbox CLI (`submit`, `list`, `archive` with `--dry-run`) keeping unverified testimony separated until reconciled |
@@ -129,6 +129,9 @@ Load only the references relevant to the active task:
 
 - **Core methodology & architecture:**
   - `references/anti-trap-verification.md` — role-coverage checks, full revision returns + end-of-village transfers, independence groups, primary scan priority, homonym purging, calendar traps.
+  - `references/methodology-gps-fan.md` — BCG Genealogical Proof Standard (GPS), FAN Club method (Friends, Associates, Neighbors), and FamilySearch Full-Text Search (AI-HTR across unindexed wills, deeds, and court records).
+  - `references/oral-history-interviews.md` — structured elder interview question bank, audio/voice-note intake, `oral-testimony` grading, and archival corroboration workflow.
+  - `references/mcp-ecosystem.md` — interoperability with external genealogy MCP servers (Gramps, Open Archives, WikiTree, Geneanet, Geni, GEDKeeper) and open-source tools (Domorium, Topola, Betty, Tropy, Zotero).
   - `references/gedcom-pipeline.md` — GEDCOM 5.5.1 single source of truth, media SHA-256/MD5 manifest, validation rules, Gramps XML / GEDCOM 7.0 / `.gdz` / `.gpkg` export, static HTML atlas & living-person privacy.
   - `references/autonomous-frontier.md` — continuous 4-tier frontier expansion & enrichment (`direct_discover` -> `direct_enrich` -> `side_discover` -> `side_enrich`), multi-user roots, hybrid agentic + batch crawling, and human-in-the-loop CAPTCHA/login handoff.
   - `references/dna-genealogy.md` — 23andMe, MyHeritage, Familio, FTDNA, GEDmatch, raw VCF trio verification & phasing, ROH, ICW, Y-SNP, mtDNA, IBD triangulation tied to archival branches.
@@ -136,8 +139,12 @@ Load only the references relevant to the active task:
   - `references/modern-archives.md` — Yandex Archive neural OCR, Pamyat Naroda / TsAMO, GWAR, regional AIS portals (neural-OCR & paid passes), FamilySearch unindexed films, printed directories & local-history OCR.
   - `references/paleography-and-scans.md` — pre-reform Cyrillic letters, metric-book columns, frame-vs-folio reconciliation, local bulk OCR workflow.
   - `references/archive-requests-and-zags.md` — ready-to-adapt templates for Russian/Belarusian/Ukrainian archives, RF ZAGS Order #200 «Иные сведения», and repression/rehabilitation inquiries.
-- **Regional & topic routes:**
+- **Global regional & topic routes:**
   - `references/seed-sources.md` — curated A/B/C catalog of archives, catalogs, military, repression, diaspora, and DNA sources.
+  - `references/north-america.md` — United States and Canada (NARA, 1950 Census, Chronicling America, Reclaim The Records, SS-5, Library and Archives Canada, BAnQ).
+  - `references/uk-ireland.md` — England, Wales, Scotland, and Ireland (FreeBMD/FreeREG/FreeCEN, GRO, TNA UK, ScotlandsPeople, IrishGenealogy.ie, NLI Catholic registers).
+  - `references/western-northern-europe.md` — France (*Archives Départementales*), Germany/Austria/Switzerland (Matricula Online), Italy (Portale Antenati), Spain/Portugal (PARES, Tombo.pt), Benelux (Open Archives, WieWasWie), Scandinavia (Riksarkivet, Digitalarkivet).
+  - `references/latin-america-middle-east-asia-africa.md` — Latin America (FamilySearch, PARES, Hispanic/Brazilian double-surname rules), Middle East (Ottoman State Archives, Israel State Archives), East & South Asia (*Jiapu*, *Koseki*, *Jokbo*, Panda/FIBIS), Africa (ANOM, NASA/eGGSA, Afrigeneas).
   - `references/uaroots.md` — UaRoots catalog, indexes, and machine mentions for Ukrainian records.
   - `references/lithuania-belarus.md` — Roman Catholic and Orthodox routes across former Vilna, Grodno, Minsk, and Mogilev governorates (LVIA, NIAB, EAIS).
   - `references/bessarabia-moldova.md` — Bessarabia, Moldova, Transnistria, Moldavian ASSR, ANA fonds 211/134, and Romanian records.

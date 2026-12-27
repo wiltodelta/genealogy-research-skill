@@ -216,6 +216,8 @@ def test_atlas_restorations_map_lightbox_localization_and_share_site_export(tmp_
     assert rc == 0
     html_out = (share_dir / "index.html").read_text(encoding="utf-8")
     assert "preferredMediaSrc" in html_out
+    assert "panel-gallery" in html_out
+    assert "renderPhotoGallery" in html_out
     assert "ЧБ · Цвет" in html_out
     assert "Оригинал" in html_out
     assert (share_dir / "media/photos/ancestor.jpg").is_file()

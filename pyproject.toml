@@ -1,7 +1,7 @@
 [project]
 name = "genealogy-research-skill"
-version = "1.3.0"
-description = "Open-source archival and genetic genealogy research skill for ex-USSR, Russian Empire, Ukraine, Belarus, Baltics, Moldova, Caucasus, Central Asia, and diaspora sources."
+version = "2.0.0"
+description = "Open-source global archival and genetic genealogy research skill (North America, UK/Ireland, Europe, ex-USSR, Latin America, Middle East, Asia, Africa, and diaspora)."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Victor Kuznetsov" }]

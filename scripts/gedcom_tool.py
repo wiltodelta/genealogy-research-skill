@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import csv
 import hashlib
 import io
 import json
@@ -601,9 +602,7 @@ def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> d
             warnings.append(f"{src.xref or '<sour>'}: source record missing TITL")
 
     unlinked_ids = [
-        indi.xref
-        for indi in individuals
-        if indi.xref and not indi.find_all("FAMC") and not indi.find_all("FAMS")
+        indi.xref for indi in individuals if indi.xref and not indi.find_all("FAMC") and not indi.find_all("FAMS")
     ]
     for xref in unlinked_ids:
         warnings.append(f"{xref}: unlinked individual (no FAMC or FAMS)")
@@ -708,9 +707,7 @@ def redact_gedcom_document(
         if not indi.xref or indi.xref in living_set:
             redacted_count += 1
             kept_links = [
-                GedcomNode(level=1, tag=c.tag, value=c.value)
-                for c in indi.children
-                if c.tag in {"FAMC", "FAMS", "SEX"}
+                GedcomNode(level=1, tag=c.tag, value=c.value) for c in indi.children if c.tag in {"FAMC", "FAMS", "SEX"}
             ]
             indi.children = [
                 GedcomNode(level=1, tag="NAME", value="Living //"),
@@ -723,9 +720,7 @@ def redact_gedcom_document(
         wife = fam.find_first("WIFE")
         if (husb and husb.value in living_set) or (wife and wife.value in living_set):
             fam.children = [
-                GedcomNode(level=1, tag=c.tag, value=c.value)
-                for c in fam.children
-                if c.tag in {"HUSB", "WIFE", "CHIL"}
+                GedcomNode(level=1, tag=c.tag, value=c.value) for c in fam.children if c.tag in {"HUSB", "WIFE", "CHIL"}
             ]
 
     # Redact submitter contact details (ADDR/PHON/EMAIL/WWW/FAX/NOTE)
@@ -900,9 +895,7 @@ def verify_restoration_manifest(
                 errors.append(f"RIN {rin_key} not found in media_manifest.json")
             else:
                 if normalize_archive_rel_path(src_rel) != m_entry["rel_path"]:
-                    errors.append(
-                        f"Source path mismatch for {rin_key}: {src_rel} != {m_entry['rel_path']}"
-                    )
+                    errors.append(f"Source path mismatch for {rin_key}: {src_rel} != {m_entry['rel_path']}")
                 if m_entry.get("sha256") and m_entry["sha256"] != src_sha:
                     errors.append(f"Source SHA-256 differs from media_manifest.json for {rin_key}")
 
@@ -917,9 +910,7 @@ def verify_restoration_manifest(
                 continue
             rel = str(var_obj.get("rel_path") or "")
             if not rel.startswith(expected_prefix):
-                errors.append(
-                    f"Entry {rin_key}.{variant}.rel_path must start with '{expected_prefix}': got {rel!r}"
-                )
+                errors.append(f"Entry {rin_key}.{variant}.rel_path must start with '{expected_prefix}': got {rel!r}")
                 continue
             target = (root / rel).resolve()
             if not target.is_file() or root not in target.parents:
@@ -1330,6 +1321,194 @@ def append_research_log(
     return {"entry": entry, "total_entries": len(updated), "dry_run": dry_run}
 
 
+def export_json(doc: GedcomDocument) -> str:
+    """Export individuals, families, and sources as clean structured JSON (preserving fuzzy dates)."""
+    people: list[dict[str, Any]] = []
+    for indi in doc.records_by_tag("INDI"):
+        birt = indi.find_first("BIRT")
+        deat = indi.find_first("DEAT")
+        name_node = indi.find_first("NAME")
+        sex_node = indi.find_first("SEX")
+        occu_node = indi.find_first("OCCU")
+        b_date = birt.find_first("DATE") if birt else None
+        b_plac = birt.find_first("PLAC") if birt else None
+        d_date = deat.find_first("DATE") if deat else None
+        d_plac = deat.find_first("PLAC") if deat else None
+        people.append(
+            {
+                "id": indi.xref or "",
+                "name": name_node.value if name_node else "",
+                "sex": sex_node.value if sex_node else "",
+                "birth_date": b_date.value if b_date else "",
+                "birth_place": b_plac.value if b_plac else "",
+                "death_date": d_date.value if d_date else "",
+                "death_place": d_plac.value if d_plac else "",
+                "occupation": occu_node.value if occu_node else "",
+                "famc": [n.value for n in indi.find_all("FAMC")],
+                "fams": [n.value for n in indi.find_all("FAMS")],
+                "sources": [n.value for n in indi.find_all("SOUR")],
+            }
+        )
+    families: list[dict[str, Any]] = []
+    for fam in doc.records_by_tag("FAM"):
+        marr = fam.find_first("MARR")
+        husb = fam.find_first("HUSB")
+        wife = fam.find_first("WIFE")
+        m_date = marr.find_first("DATE") if marr else None
+        m_plac = marr.find_first("PLAC") if marr else None
+        families.append(
+            {
+                "id": fam.xref or "",
+                "husb": husb.value if husb else "",
+                "wife": wife.value if wife else "",
+                "children": [c.value for c in fam.find_all("CHIL")],
+                "marriage_date": m_date.value if m_date else "",
+                "marriage_place": m_plac.value if m_plac else "",
+            }
+        )
+    sources = []
+    for s in doc.records_by_tag("SOUR"):
+        titl = s.find_first("TITL")
+        sources.append({"id": s.xref or "", "title": titl.value if titl else ""})
+    return json.dumps({"people": people, "families": families, "sources": sources}, ensure_ascii=False, indent=2) + "\n"
+
+
+def export_csv(doc: GedcomDocument) -> str:
+    """Export individuals as flat UTF-8 CSV preserving fuzzy GEDCOM dates as strings."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(["id", "name", "sex", "birth_date", "birth_place", "death_date", "death_place", "famc", "fams"])
+    for indi in doc.records_by_tag("INDI"):
+        birt = indi.find_first("BIRT")
+        deat = indi.find_first("DEAT")
+        name_node = indi.find_first("NAME")
+        sex_node = indi.find_first("SEX")
+        b_date = birt.find_first("DATE") if birt else None
+        b_plac = birt.find_first("PLAC") if birt else None
+        d_date = deat.find_first("DATE") if deat else None
+        d_plac = deat.find_first("PLAC") if deat else None
+        writer.writerow(
+            [
+                indi.xref or "",
+                name_node.value if name_node else "",
+                sex_node.value if sex_node else "",
+                b_date.value if b_date else "",
+                b_plac.value if b_plac else "",
+                d_date.value if d_date else "",
+                d_plac.value if d_plac else "",
+                ";".join(n.value for n in indi.find_all("FAMC")),
+                ";".join(n.value for n in indi.find_all("FAMS")),
+            ]
+        )
+    return buf.getvalue()
+
+
+def _collect_ahnentafel(doc: GedcomDocument, root_xref: str, max_generations: int = 12) -> list[tuple[int, GedcomNode]]:
+    """Return sorted (ahnentafel_number, INDI) pairs ascending from root_xref (1=root, 2n=father, 2n+1=mother)."""
+    normalized = root_xref if root_xref.startswith("@") else f"@{root_xref}@"
+    root = doc.by_xref.get(normalized)
+    if root is None or root.tag != "INDI":
+        raise ValueError(f"Root individual {normalized} not found in GEDCOM.")
+    result: list[tuple[int, GedcomNode]] = []
+    queue: list[tuple[int, int, GedcomNode]] = [(1, 1, root)]
+    visited_at_num: set[int] = {1}
+    while queue:
+        num, gen, indi = queue.pop(0)
+        result.append((num, indi))
+        if gen >= max_generations:
+            continue
+        famc = indi.find_first("FAMC")
+        if famc is None:
+            continue
+        fam = doc.by_xref.get(famc.value)
+        if fam is None or fam.tag != "FAM":
+            continue
+        for offset, role in ((0, "HUSB"), (1, "WIFE")):
+            pnode = fam.find_first(role)
+            if pnode is None:
+                continue
+            parent = doc.by_xref.get(pnode.value)
+            child_num = num * 2 + offset
+            if parent is not None and parent.tag == "INDI" and child_num not in visited_at_num:
+                visited_at_num.add(child_num)
+                queue.append((child_num, gen + 1, parent))
+    result.sort(key=lambda pair: pair[0])
+    return result
+
+
+def build_ahnentafel_report(doc: GedcomDocument, root_xref: str, *, max_generations: int = 12) -> str:
+    """Generate a printable Markdown Ahnentafel ancestor report starting at root_xref."""
+    entries = _collect_ahnentafel(doc, root_xref, max_generations=max_generations)
+    lines = ["# Ahnentafel Ancestor Report", ""]
+    current_gen = 0
+    for num, indi in entries:
+        gen = num.bit_length()
+        if gen != current_gen:
+            current_gen = gen
+            lines.extend([f"## Generation {gen}", ""])
+        name_node = indi.find_first("NAME")
+        name = (name_node.value if name_node else (indi.xref or "")).replace("/", "")
+        birt = indi.find_first("BIRT")
+        deat = indi.find_first("DEAT")
+        b_dn = birt.find_first("DATE") if birt else None
+        b_pn = birt.find_first("PLAC") if birt else None
+        d_dn = deat.find_first("DATE") if deat else None
+        d_pn = deat.find_first("PLAC") if deat else None
+        b_part = f"b. {b_dn.value if b_dn else '?'}" + (f", {b_pn.value}" if b_pn else "")
+        d_part = f"d. {d_dn.value if d_dn else '?'}" + (f", {d_pn.value}" if d_pn else "")
+        lines.append(f"- **{num}. {name}** (`{indi.xref}`) - {b_part}; {d_part}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_family_book_report(doc: GedcomDocument, root_xref: str, *, max_generations: int = 12) -> str:
+    """Generate a printable Markdown Family Book biography report grouped by generation."""
+    entries = _collect_ahnentafel(doc, root_xref, max_generations=max_generations)
+    sour_titles: dict[str, str] = {}
+    for s in doc.records_by_tag("SOUR"):
+        if s.xref:
+            titl = s.find_first("TITL")
+            sour_titles[s.xref] = titl.value if titl else s.xref
+    lines = ["# Family History Book", ""]
+    current_gen = 0
+    for num, indi in entries:
+        gen = num.bit_length()
+        if gen != current_gen:
+            current_gen = gen
+            lines.extend([f"## Generation {gen}", ""])
+        name_node = indi.find_first("NAME")
+        name = (name_node.value if name_node else (indi.xref or "")).replace("/", "")
+        lines.append(f"### {num}. {name} ({indi.xref})")
+        birt = indi.find_first("BIRT")
+        deat = indi.find_first("DEAT")
+        occu = indi.find_first("OCCU")
+        if birt:
+            bdn = birt.find_first("DATE")
+            bpn = birt.find_first("PLAC")
+            b_summary = " - ".join(p for p in (bdn.value if bdn else "", bpn.value if bpn else "") if p)
+            lines.append(f"- **Birth:** {b_summary or 'recorded'}")
+        if deat:
+            ddn = deat.find_first("DATE")
+            dpn = deat.find_first("PLAC")
+            d_summary = " - ".join(p for p in (ddn.value if ddn else "", dpn.value if dpn else "") if p)
+            lines.append(f"- **Death:** {d_summary or 'recorded'}")
+        if occu and occu.value:
+            lines.append(f"- **Occupation:** {occu.value}")
+        cites: list[str] = []
+        for s in indi.find_all("SOUR"):
+            cites.append(sour_titles.get(s.value, s.value))
+        for ev in (birt, deat):
+            if ev:
+                for s in ev.find_all("SOUR"):
+                    title = sour_titles.get(s.value, s.value)
+                    if title not in cites:
+                        cites.append(title)
+        if cites:
+            lines.append(f"- **Sources:** {'; '.join(cites)}")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def _safe_write_output(out_path: Path, content: str, input_path: Path | None, force: bool) -> None:
     if input_path is not None and out_path.resolve() == input_path.resolve():
         raise ValueError(f"Refusing to overwrite input file in place: {out_path}")
@@ -1367,14 +1546,25 @@ def main(argv: list[str] | None = None) -> int:
     p_vrest.add_argument("--media-manifest", type=Path, default=None)
     p_vrest.add_argument("--archive-root", type=Path, default=None)
 
-    p_exp = sub.add_parser("export", help="Export GEDCOM 5.5.1 to experimental Gramps XML or GEDCOM 7.0")
+    p_exp = sub.add_parser("export", help="Export GEDCOM 5.5.1 to Gramps XML, GEDCOM 7.0, JSON, or CSV")
     p_exp.add_argument("gedcom", type=Path)
-    p_exp.add_argument("--format", choices=["gramps-xml", "gedcom7"], required=True)
+    p_exp.add_argument("--format", choices=["gramps-xml", "gedcom7", "json", "csv"], required=True)
     p_exp.add_argument("--out", type=Path, default=None)
     p_exp.add_argument("--include-living", action="store_true", help="Disable default living-person redaction")
     p_exp.add_argument("--reference-year", type=int, default=None)
     p_exp.add_argument("--force", action="store_true")
     p_exp.add_argument("--dry-run", action="store_true")
+
+    p_rep = sub.add_parser("report", help="Generate printable Markdown Ahnentafel or Family Book reports")
+    p_rep.add_argument("gedcom", type=Path)
+    p_rep.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
+    p_rep.add_argument("--format", choices=["ahnentafel", "family-book"], default="ahnentafel")
+    p_rep.add_argument("--max-generations", type=int, default=12)
+    p_rep.add_argument("--out", type=Path, default=None)
+    p_rep.add_argument("--include-living", action="store_true", help="Disable default living-person redaction")
+    p_rep.add_argument("--reference-year", type=int, default=None)
+    p_rep.add_argument("--force", action="store_true")
+    p_rep.add_argument("--dry-run", action="store_true")
 
     p_bun = sub.add_parser("bundle", help="Package GEDCOM + media into .gdz (GEDZIP) or .gpkg (Gramps Package)")
     p_bun.add_argument("gedcom", type=Path)
@@ -1470,12 +1660,38 @@ def main(argv: list[str] | None = None) -> int:
                     "Redacted %s living/restricted individuals (pass --include-living for private backup)",
                     n_redacted,
                 )
-            output = export_gramps_xml(doc) if args.format == "gramps-xml" else export_gedcom7(doc)
+            if args.format == "gramps-xml":
+                output = export_gramps_xml(doc)
+            elif args.format == "gedcom7":
+                output = export_gedcom7(doc)
+            elif args.format == "json":
+                output = export_json(doc)
+            else:
+                output = export_csv(doc)
             if args.out and not args.dry_run:
                 _safe_write_output(args.out, output, args.gedcom, args.force)
                 log.info("Exported %s to %s", args.format, args.out)
             elif args.dry_run:
                 log.info("Dry-run: would export %s (%s bytes) to %s", args.format, len(output), args.out or "stdout")
+            else:
+                sys.stdout.write(output)
+            return 0
+
+        if args.command == "report":
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            if not args.include_living:
+                doc, n_redacted = redact_gedcom_document(doc, reference_year=args.reference_year)
+                log.info("Redacted %s living/restricted individuals for report", n_redacted)
+            output = (
+                build_ahnentafel_report(doc, args.root, max_generations=args.max_generations)
+                if args.format == "ahnentafel"
+                else build_family_book_report(doc, args.root, max_generations=args.max_generations)
+            )
+            if args.out and not args.dry_run:
+                _safe_write_output(args.out, output, args.gedcom, args.force)
+                log.info("Wrote %s report to %s", args.format, args.out)
+            elif args.dry_run:
+                log.info("Dry-run: would write %s (%s bytes) to %s", args.format, len(output), args.out or "stdout")
             else:
                 sys.stdout.write(output)
             return 0

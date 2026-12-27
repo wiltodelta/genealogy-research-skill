@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-__version__ = "1.3.0"
+__version__ = "2.0.0"
 
 RESTORATION_BLOCKED_CATEGORIES: frozenset[str] = frozenset({"archival_document", "artwork_or_artifact"})
 

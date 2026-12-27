@@ -1,5 +1,5 @@
 {
-  "intro": "Research family history across ex-USSR, Russian Empire, Eastern Europe, and diaspora archives with your AI coding agent, keeping one verified family tree, DNA matches, and a privacy-safe interactive atlas.",
+  "intro": "Research family history anywhere in the world (North America, Europe, UK/Ireland, ex-USSR, Latin America, Middle East, Asia, Africa, and diaspora) with your AI coding agent, keeping one verified family tree, DNA matches, printable family books, and a privacy-safe interactive atlas.",
   "requirements": "Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw, and Grok Build. Optional local tools require Python 3.11 or newer.",
   "sections": [
     [

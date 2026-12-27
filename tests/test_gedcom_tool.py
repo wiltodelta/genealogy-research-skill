@@ -525,3 +525,69 @@ def test_validate_catches_cycles_invalid_calendar_dates_empty_family_and_after_t
     assert "@I1@: invalid calendar date '29 FEB 1900'" in errs
     assert "@I2@: invalid calendar date" not in errs  # Julian 1900 IS a leap year
     assert "@F3@: empty family record" in warns
+
+
+def test_export_json_csv_and_printable_reports_redact_living(tmp_path: Path) -> None:
+    json_out = tmp_path / "tree.json"
+    csv_out = tmp_path / "tree.csv"
+    ahn_out = tmp_path / "ahnentafel.md"
+    book_out = tmp_path / "family_book.md"
+
+    assert (
+        main(["export", str(FIXTURE_GED), "--format", "json", "--out", str(json_out), "--reference-year", "2026"]) == 0
+    )
+    assert main(["export", str(FIXTURE_GED), "--format", "csv", "--out", str(csv_out), "--reference-year", "2026"]) == 0
+    assert (
+        main(
+            [
+                "report",
+                str(FIXTURE_GED),
+                "--root",
+                "@I3@",
+                "--format",
+                "ahnentafel",
+                "--out",
+                str(ahn_out),
+                "--reference-year",
+                "2026",
+            ]
+        )
+        == 0
+    )
+    assert (
+        main(
+            [
+                "report",
+                str(FIXTURE_GED),
+                "--root",
+                "@I3@",
+                "--format",
+                "family-book",
+                "--out",
+                str(book_out),
+                "--reference-year",
+                "2026",
+            ]
+        )
+        == 0
+    )
+
+    exported_json = json.loads(json_out.read_text(encoding="utf-8"))
+    assert len(exported_json["people"]) >= 3
+    assert any("12 MAR 1892" in p["birth_date"] for p in exported_json["people"])
+    assert "Maria" not in json_out.read_text(encoding="utf-8")  # living @I4@ redacted
+
+    csv_text = csv_out.read_text(encoding="utf-8")
+    assert "id,name,sex,birth_date" in csv_text
+    assert "Maria" not in csv_text
+
+    ahn_text = ahn_out.read_text(encoding="utf-8")
+    assert "# Ahnentafel Ancestor Report" in ahn_text
+    assert "## Generation 1" in ahn_text
+    assert "## Generation 2" in ahn_text
+    assert "**1. " in ahn_text
+    assert "**2. " in ahn_text
+
+    book_text = book_out.read_text(encoding="utf-8")
+    assert "# Family History Book" in book_text
+    assert "### 2. " in book_text
