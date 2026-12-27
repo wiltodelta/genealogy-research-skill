@@ -39,9 +39,12 @@ def test_scripts_use_logging_not_print_and_license_has_mit_attribution() -> None
 
     license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert "MIT License" in license_text
-    assert "Denis Shiryaev" in license_text
-    assert "ex-ussr-kinship-research" in license_text
-    assert "Dmitrii Ilenkov" in license_text
+    assert "Third-Party Attributions" not in license_text
+
+    notices_text = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert "Denis Shiryaev" in notices_text
+    assert "ex-ussr-kinship-research" in notices_text
+    assert "Dmitrii Ilenkov" in notices_text
 
 
 def test_no_accidental_personal_emails_or_phone_numbers_in_repo() -> None:

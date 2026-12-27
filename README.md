@@ -159,7 +159,7 @@ bash scripts/maintain.sh
 - `references/` — modular domain guides (loaded on demand by the agent).
 - `scripts/` — typed, testable Python CLI helpers + isolated `scripts/ca/` bundle for `gwar.mil.ru`.
 - `tests/` — `pytest` suite using strictly synthetic fixtures (`tests/fixtures/`).
-- `LICENSE` — MIT License with explicit upstream attribution.
+- `LICENSE` — MIT License; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for upstream attributions.
 
 ## Supported archives and terminology (EN / RU)
 

@@ -9,10 +9,11 @@ build/
 .DS_Store
 *.log
 
-# Local agent/harness runtime directories (keep tracked .*-plugin/ manifests)
+# Local agent/harness runtime directories (keep tracked .*-plugin/ manifests and .claude/rules/)
 /.agents/
 /.codex/
-/.claude/
+/.claude/*
+!/.claude/rules/
 /.cursor/
 /.gemini/
 
