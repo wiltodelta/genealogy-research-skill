@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from scripts.gedcom_tool import main, parse_gedcom
 from scripts.proof_engine import (
     calculate_relationship,
@@ -137,3 +139,94 @@ def test_svg_fan_chart_and_gedcom7_upgrades(tmp_path: Path) -> None:
     svg_out = tmp_path / "fan.svg"
     assert main(["fan", str(ged_file), "--root", "@I1@", "--overlay", "gaps", "--out", str(svg_out)]) == 0
     assert svg_out.is_file() and "<svg " in svg_out.read_text(encoding="utf-8")
+
+
+def test_pedigree_collapse_inbreeding_and_edge_cases(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import pytest
+
+    from scripts.proof_engine import (
+        calculate_relationship,
+        decode_cyrillic_numeral,
+        decode_hebrew_gematria_year,
+        generate_relative_questions,
+        gregorian_to_french_republican,
+        patch_gedcom_lossless,
+        render_fan_chart_svg,
+    )
+
+    # First-cousin marriage: @I10@ is child of @I4@ and @I5@ (who are 1st cousins via @I1@+@I2@)
+    collapse_ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @I1@ INDI\n1 NAME Adam /Orlov/\n1 SEX M\n1 BIRT\n2 DATE 1850\n1 DEAT\n2 DATE 1920\n1 FAMS @F1@\n"
+        "0 @I2@ INDI\n1 NAME Eva /Sokolova/\n1 SEX F\n1 BIRT\n2 DATE 1852\n1 DEAT\n2 DATE 1925\n1 FAMS @F1@\n"
+        "0 @I3@ INDI\n1 NAME Boris /Orlov/\n1 SEX M\n1 BIRT\n2 DATE 1875\n"
+        "1 DEAT\n2 DATE 1940\n1 FAMC @F1@\n1 FAMS @F2@\n"
+        "0 @I4@ INDI\n1 NAME Vera /Orlova/\n1 SEX F\n1 BIRT\n2 DATE 1878\n"
+        "1 DEAT\n2 DATE 1945\n1 FAMC @F1@\n1 FAMS @F3@\n"
+        "0 @I5@ INDI\n1 NAME Anton /Orlov/\n1 SEX M\n1 BIRT\n2 DATE 1900\n"
+        "1 DEAT\n2 DATE 1970\n1 FAMC @F2@\n1 FAMS @F4@\n"
+        "0 @I6@ INDI\n1 NAME Nina /Orlova/\n1 SEX F\n1 BIRT\n2 DATE 1902\n"
+        "1 DEAT\n2 DATE 1975\n1 FAMC @F3@\n1 FAMS @F4@\n"
+        "0 @I10@ INDI\n1 NAME Oleg /Orlov/\n1 SEX M\n1 BIRT\n2 DATE 1930\n1 DEAT\n2 DATE 2000\n1 FAMC @F4@\n"
+        "0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I3@\n1 CHIL @I4@\n"
+        "0 @F2@ FAM\n1 HUSB @I3@\n1 CHIL @I5@\n"
+        "0 @F3@ FAM\n1 WIFE @I4@\n1 CHIL @I6@\n"
+        "0 @F4@ FAM\n1 HUSB @I5@\n1 WIFE @I6@\n1 CHIL @I10@\n"
+        "0 TRLR\n"
+    )
+    doc = parse_gedcom(collapse_ged)
+    # Parent/Child expected_shared_cm must be 3485.0 (not 1742.5)
+    rel_pc = calculate_relationship(doc, "@I5@", "@I3@")
+    assert rel_pc["relationship"] == "Parent/Child"
+    assert rel_pc["expected_shared_cm"] == 3485.0
+
+    # Child of first cousins has exact Wright inbreeding coefficient F = 1/16
+    rel_inb = calculate_relationship(doc, "@I10@", "@I5@")
+    assert rel_inb["person_a"]["inbreeding_F"] == "1/16"
+
+    # Fan chart collapse overlay highlights duplicate ancestors and renders collapse legend
+    svg_col = render_fan_chart_svg(doc, "@I10@", generations=4, overlay="collapse")
+    assert "Pedigree-Collapse Duplicate Ancestor" in svg_col
+    assert "#7c3aed" in svg_col
+
+    # Living parent privacy guard in questions & fan chart
+    living_ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @I1@ INDI\n1 NAME SecretRoot /Alpha/\n1 SEX M\n1 BIRT\n2 DATE 1995\n1 FAMC @F1@\n"
+        "0 @I2@ INDI\n1 NAME SecretDad /Alpha/\n1 SEX M\n1 BIRT\n2 DATE 1970\n1 FAMS @F1@\n1 FAMC @F2@\n"
+        "0 @I3@ INDI\n1 NAME DeadGrandpa /Alpha/\n1 SEX M\n1 BIRT\n2 DATE 1935\n1 DEAT\n2 DATE 2005\n1 FAMS @F2@\n"
+        "0 @F1@ FAM\n1 HUSB @I2@\n1 CHIL @I1@\n"
+        "0 @F2@ FAM\n1 HUSB @I3@\n1 CHIL @I2@\n"
+        "0 TRLR\n"
+    )
+    ldoc = parse_gedcom(living_ged)
+    q_md = generate_relative_questions(ldoc, "@I1@", reference_year=2026)
+    assert "SecretRoot" not in q_md
+    assert "SecretDad" not in q_md
+    assert "DeadGrandpa" in q_md
+
+    fan_redacted = render_fan_chart_svg(ldoc, "@I1@", generations=3, overlay="gaps", reference_year=2026)
+    assert "SecretRoot" not in fan_redacted
+    assert "SecretDad" not in fan_redacted
+    assert "DeadGrandpa" in fan_redacted
+
+    # Error / boundary conditions
+    with pytest.raises(ValueError):
+        gregorian_to_french_republican("1790-01-01")
+    with pytest.raises(ValueError):
+        gregorian_to_french_republican("1810-01-01")
+    with pytest.raises(ValueError):
+        decode_hebrew_gematria_year("1234")
+    with pytest.raises(ValueError):
+        decode_cyrillic_numeral("abc")
+
+    ged_f = tmp_path / "collapse.ged"
+    ged_f.write_text(collapse_ged, encoding="utf-8")
+    with pytest.raises(ValueError):
+        patch_gedcom_lossless(ged_f, person_xref="@I999@", tag="OCCU", value="miller")
+
+    # Verify CLI JSON stdout via capsys
+    capsys.readouterr()
+    assert main(["calendar", "1799-11-09", "--to", "french-republican"]) == 0
+    cal_out = json.loads(capsys.readouterr().out)
+    assert cal_out["formatted"] == "18 Brumaire An 8"

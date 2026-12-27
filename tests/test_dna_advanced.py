@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from scripts.dna_advanced import (
     banyan_score_hypotheses,
     leiden_cluster_icw,
@@ -120,3 +122,75 @@ def test_dna_triangulate_advanced_cli_entrypoints(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert main(["visual-phase", str(wf)]) == 0
+
+
+def test_multidimensional_banyan_leiden_edge_cases_and_cli_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import pytest
+
+    from scripts.dna_triangulate import main
+
+    # 3-relative BanyanDNA-lite (exercises 3x3 covariance matrix and Cholesky decomposition)
+    ped_branch_a = {
+        "GF": (None, None),
+        "GM": (None, None),
+        "U1": ("GF", "GM"),
+        "U2": ("GF", "GM"),
+        "P1": ("GF", "GM"),
+        "C1": ("U1", None),
+        "C2": ("U2", None),
+        "TARGET": ("P1", None),
+    }
+    ped_unrelated = {
+        "GF": (None, None),
+        "GM": (None, None),
+        "U1": ("GF", "GM"),
+        "U2": ("GF", "GM"),
+        "C1": ("U1", None),
+        "C2": ("U2", None),
+        "TARGET": (None, None),
+    }
+    res3 = banyan_score_hypotheses(
+        {"first_cousin_branch": ped_branch_a, "unrelated": ped_unrelated},
+        target="TARGET",
+        observed_cm={"U1": 1720.0, "C1": 850.0, "C2": 820.0},
+        trials=60,
+        seed=11,
+    )
+    assert res3["ranked"][0]["hypothesis"] == "first_cousin_branch"
+    assert res3["ranked"][0]["posterior_probability"] > 0.95
+
+    # Empty graph and zero/negative SNP guards
+    empty_icw = leiden_cluster_icw([])
+    assert empty_icw["cluster_count"] == 0
+    assert ydna_tmrca(0, 0, preset="yfull")["tmrca_mean_years"] > 0.0
+    with pytest.raises(ValueError):
+        ydna_tmrca(-1, 2)
+
+    # CLI JSON stdout verification for banyan, xdna-filter, and ydna-tmrca
+    spec_f = tmp_path / "banyan.json"
+    spec_f.write_text(
+        json.dumps(
+            {
+                "hypotheses": {
+                    "branch": {k: list(v) for k, v in ped_branch_a.items()},
+                    "unrelated": {k: list(v) for k, v in ped_unrelated.items()},
+                },
+                "target": "TARGET",
+                "observed_cm": {"U1": 1720.0, "C1": 850.0, "C2": 820.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+    assert main(["banyan", str(spec_f), "--trials", "40", "--seed", "7"]) == 0
+    out_b = json.loads(capsys.readouterr().out)
+    assert out_b["ranked"][0]["hypothesis"] == "branch"
+
+    ped_f = tmp_path / "ped.json"
+    ped_f.write_text(json.dumps({"R": ["F", "M", "M"], "F": [None, None, "M"], "M": [None, None, "F"]}))
+    capsys.readouterr()
+    assert main(["xdna-filter", str(ped_f), "--root", "R"]) == 0
+    out_x = json.loads(capsys.readouterr().out)
+    assert [a["id"] for a in out_x["ancestors"]] == ["M"]

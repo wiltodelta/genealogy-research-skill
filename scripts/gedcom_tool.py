@@ -1662,6 +1662,8 @@ def main(argv: list[str] | None = None) -> int:
     p_fan.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
     p_fan.add_argument("--generations", type=int, default=5)
     p_fan.add_argument("--overlay", choices=["gaps", "xdna", "collapse"], default="gaps")
+    p_fan.add_argument("--include-living", action="store_true", help="Disable default living-person redaction")
+    p_fan.add_argument("--reference-year", type=int, default=None)
     p_fan.add_argument("--out", type=Path, default=None)
     p_fan.add_argument("--force", action="store_true")
     p_fan.add_argument("--dry-run", action="store_true")
@@ -1875,7 +1877,14 @@ def main(argv: list[str] | None = None) -> int:
             from scripts.proof_engine import render_fan_chart_svg
 
             doc = parse_gedcom(read_gedcom_text(args.gedcom))
-            svg = render_fan_chart_svg(doc, args.root, generations=args.generations, overlay=args.overlay)
+            svg = render_fan_chart_svg(
+                doc,
+                args.root,
+                generations=args.generations,
+                overlay=args.overlay,
+                include_living=args.include_living,
+                reference_year=args.reference_year,
+            )
             if args.out and not args.dry_run:
                 _safe_write_output(args.out, svg, args.gedcom, args.force)
                 log.info("Wrote SVG fan chart to %s", args.out)

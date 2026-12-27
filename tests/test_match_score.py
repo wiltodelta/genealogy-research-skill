@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from scripts.match_score import (
     daitch_mokotoff,
     double_metaphone,
@@ -99,3 +101,31 @@ def test_fellegi_sunter_and_abe_homonym_margin(tmp_path: Path) -> None:
     assert main(["phonetic", "Schwartz"]) == 0
     assert main(["normalize", "Ветрова", "--system", "slavic"]) == 0
     assert main(["rank", str(qf), str(cf), "--system", "ashkenazi"]) == 0
+
+
+def test_match_score_conflicts_thresholds_and_cli_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    query = {"surname": "Vetrov", "given_name": "Ivan", "birth_year": 1885, "sex": "M"}
+    sex_conflict = {"id": "c1", "surname": "Vetrov", "given_name": "Ivan", "birth_year": 1885, "sex": "F"}
+    year_conflict = {"id": "c2", "surname": "Vetrov", "given_name": "Ivan", "birth_year": 1915, "sex": "M"}
+
+    s_ok = score_pair(query, {"surname": "Vetrov", "given_name": "Ivan", "birth_year": 1885, "sex": "M"})
+    s_sex = score_pair(query, sex_conflict)
+    s_yr = score_pair(query, year_conflict)
+    assert s_sex["fields"]["sex"]["status"] == "conflict"
+    assert s_sex["llr_bits"] < s_ok["llr_bits"] - 6.0
+    assert s_yr["fields"]["birth_year"]["status"].startswith("conflict_")
+    assert s_yr["llr_bits"] < s_ok["llr_bits"] - 8.0
+
+    assert rank_candidates(query, [])["decision"] == "no-candidates"
+    rej = rank_candidates(query, [year_conflict], min_llr=8.0)
+    assert rej["decision"] == "reject-below-threshold"
+    assert rej["winner"] is None
+
+    f_a = tmp_path / "a.json"
+    f_b = tmp_path / "b.json"
+    f_a.write_text(json.dumps(query), encoding="utf-8")
+    f_b.write_text(json.dumps(sex_conflict), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["score", str(f_a), str(f_b)]) == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["fields"]["sex"]["status"] == "conflict"

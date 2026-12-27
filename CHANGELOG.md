@@ -2,6 +2,14 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [3.0.1] - 2026-12-27
+
+### Fixed & Hardened
+- **Kinship `expected_shared_cm` accuracy (`scripts/proof_engine.py`):** Fixed 2x underestimate on non-inbred relationships (`Parent/Child` now reports `3485.0 cM` and aligns with Shared cM Project v4 / $4 \phi \times 3485$).
+- **Living-person redaction in `questions` & `fan` (`scripts/proof_engine.py`, `scripts/gedcom_tool.py`):** Eliminated living child/root name leakage in interview prompts and added default living-person redaction to `gedcom_tool.py fan` (`--include-living` to override).
+- **SVG Ancestor Fan Chart visual layout (`scripts/proof_engine.py`):** Stacked 2-line surname-preserving labels with birth-death years, radial text orientation on outer generations (`g >= 4`) eliminating wedge overflow, and overlay-specific legends (`gaps`, `xdna`, `collapse`).
+- **Deepened test suite (81 tests):** Added pedigree-collapse inbreeding ($F = 1/16$), 3-relative multivariate Cholesky BanyanDNA-lite, living-privacy guards, conflict/threshold/pagination error tests, and `capsys` JSON output verification across all new CLI subcommands.
+
 ## [3.0.0] - 2026-12-27
 
 ### Added — Progressive-Disclosure Architecture, Blind Record Check & Eval Suite

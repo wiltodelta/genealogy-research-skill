@@ -230,9 +230,14 @@ def generate_relative_questions(
             p_parents = pedges.get(parent_id, [])
             questions_for_person: list[str] = []
             if (pid, parent_id) in weak_set:
+                child_ref = (
+                    f"your {side}"
+                    if (pid in living_ids and gen == 1 and side in ("father", "mother"))
+                    else ("a living family member" if pid in living_ids else f"**{_display_name(doc.by_xref[pid])}**")
+                )
                 questions_for_person.append(
                     f"Do you have any document or family memory confirming that **{pname}** {lifespan} "
-                    f"was the {role} of **{_display_name(doc.by_xref[pid])}**?"
+                    f"was the {role} of {child_ref}?"
                 )
             if len(p_parents) < 2:
                 questions_for_person.append(
@@ -248,7 +253,8 @@ def generate_relative_questions(
             for q in questions_for_person[:2]:
                 by_side[next_side if next_side in by_side else "paternal"].append(q)
 
-    lines = [f"# Family Interview Questions (for {_display_name(doc.by_xref[root])})", ""]
+    root_heading = "Living Root" if root in living_ids else _display_name(doc.by_xref[root])
+    lines = [f"# Family Interview Questions (for {root_heading})", ""]
     for heading, key in (("Paternal Line", "paternal"), ("Maternal Line", "maternal")):
         if by_side[key]:
             lines.extend([f"## {heading}", ""])
@@ -402,9 +408,13 @@ def calculate_relationship(
     fa_b, mo_b = parents_map.get(b, (None, None))
     inbreeding_a = kinship(fa_a, mo_a)
     inbreeding_b = kinship(fa_b, mo_b)
-    expected_cm = round(float(2 * f_ab) * 3485.0, 1)
 
     cm_range = SHARED_CM_V4.get(primary_label)
+    expected_cm = (
+        round(cm_range[0], 1)
+        if (cm_range and len(lcas) <= 2 and inbreeding_a == 0 and inbreeding_b == 0)
+        else round(min(3485.0, float(4 * f_ab) * 3485.0), 1)
+    )
     dna_assessment: dict[str, Any] | None = None
     if observed_cm is not None:
         if cm_range:
@@ -695,12 +705,35 @@ def decode_cyrillic_numeral(text: str, *, byzantine_era: bool = True) -> dict[st
 # --- Self-Contained SVG Ancestor Fan Chart (with gaps / xdna / collapse overlays) ---
 
 
+def _compact_fan_lines(indi: GedcomNode, *, is_living_person: bool, max_chars: int) -> tuple[str, str]:
+    """Return (line1, line2) preserving surname + given name without overflowing wedge bounds."""
+    if is_living_person:
+        return ("Living", "")
+    full = _display_name(indi)
+    parts = full.split()
+    if len(parts) >= 3:
+        given, surname = parts[0], parts[-1]
+    elif len(parts) == 2:
+        given, surname = parts[0], parts[1]
+    else:
+        given, surname = full, ""
+    b_min, _ = _event_year_bounds(indi, "BIRT")
+    d_min, _ = _event_year_bounds(indi, "DEAT")
+    years = f"{b_min or '?'}-{d_min or '?'}" if (b_min or d_min) else ""
+    line1 = (f"{given} {surname}" if surname else given)[:max_chars]
+    if len(given) + len(surname) + 1 > max_chars and surname:
+        return (given[:max_chars], surname[:max_chars])
+    return (line1, years[:max_chars])
+
+
 def render_fan_chart_svg(
     doc: GedcomDocument,
     root_xref: str,
     *,
     generations: int = 5,
     overlay: str = "gaps",
+    include_living: bool = False,
+    reference_year: int | None = None,
 ) -> str:
     """Render a self-contained print-ready radial SVG ancestor fan chart.
 
@@ -718,6 +751,11 @@ def render_fan_chart_svg(
     gens = max(2, min(generations, 6))
     pedges = _parent_edges(doc)
     indep = _source_independence_groups(doc)
+    living_ids = (
+        set()
+        if include_living
+        else {indi.xref for indi in doc.records_by_tag("INDI") if indi.xref and is_living(indi, reference_year, doc)}
+    )
 
     # Map Ahnentafel number -> (xref, proof_grade_from_child, xdna_eligible)
     slots: dict[int, tuple[str, str, bool]] = {1: (root, "proved", True)}
@@ -743,15 +781,16 @@ def render_fan_chart_svg(
             p_sex_node = doc.by_xref[pid].find_first("SEX")
             slot_sex[child_ahn] = p_sex_node.value.upper()[:1] if p_sex_node and p_sex_node.value else "U"
 
-    cx, cy = 480.0, 480.0
+    cx, cy = 480.0, 490.0
     r_inner = 64.0
-    ring_w = 72.0
+    ring_w = 78.0 if gens <= 5 else 66.0
+    root_label = "Living" if root in living_ids else _display_name(doc.by_xref[root])
     svg_parts: list[str] = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" '
         'font-family="system-ui,-apple-system,sans-serif">',
         '<rect width="960" height="600" fill="#0f172a"/>',
         f'<text x="480" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="600">'
-        f"Ancestor Fan Chart ({html.escape(_display_name(doc.by_xref[root]))} - overlay: {html.escape(overlay)})"
+        f"Ancestor Fan Chart ({html.escape(root_label)} - overlay: {html.escape(overlay)})"
         "</text>",
     ]
 
@@ -763,24 +802,21 @@ def render_fan_chart_svg(
             return ("#0d9488", "#99f6e4", "") if xdna_ok else ("#1e293b", "#475569", "3,3")
         if overlay == "collapse":
             return ("#7c3aed", "#ddd6fe", "") if xref_counts.get(pid, 0) > 1 else ("#1e3a5f", "#93c5fd", "")
-        # Default "gaps" overlay
         if grade == "proved":
             return ("#065f46", "#34d399", "")
         if grade == "single-source":
             return ("#92400e", "#fbbf24", "5,3")
         return ("#7f1d1d", "#f87171", "3,3")
 
-    # Root semicircle
     svg_parts.append(
         f'<path d="M {cx - r_inner:.1f} {cy:.1f} A {r_inner:.1f} {r_inner:.1f} 0 0 1 {cx + r_inner:.1f} {cy:.1f} Z" '
         f'fill="#1d4ed8" stroke="#bfdbfe" stroke-width="1.5"/>'
     )
     svg_parts.append(
-        f'<text x="{cx:.1f}" y="{cy - 18:.1f}" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="600">'
-        f"{html.escape(_display_name(doc.by_xref[root])[:20])}</text>"
+        f'<text x="{cx:.1f}" y="{cy - 18:.1f}" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="600">'
+        f"{html.escape(root_label[:18])}</text>"
     )
 
-    # Outer generation rings (180-degree fan from pi to 0)
     for g in range(1, gens):
         count = 2**g
         r0 = r_inner + (g - 1) * ring_w
@@ -803,22 +839,52 @@ def render_fan_chart_svg(
             svg_parts.append(f'<path d="{d_path}" fill="{fill}" stroke="{stroke}" stroke-width="1.2"{dash_attr}/>')
             if ahn in slots:
                 pid = slots[ahn][0]
-                label = _display_name(doc.by_xref[pid])[: (18 if g <= 3 else 11)]
                 mid_a = 0.5 * (a0 + a1)
                 rm = 0.5 * (r0 + r1)
                 tx, ty = cx + rm * math.cos(mid_a), cy + rm * math.sin(mid_a)
-                deg = math.degrees(mid_a) + 90.0
-                font_sz = 10 if g <= 2 else (8.5 if g == 3 else 7)
-                svg_parts.append(
-                    f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="middle" dominant-baseline="middle" '
-                    f'fill="#f8fafc" font-size="{font_sz}" transform="rotate({deg:.1f} {tx:.1f} {ty:.1f})">'
-                    f"{html.escape(label)}</text>"
-                )
+                if g >= 4:
+                    deg = math.degrees(mid_a)
+                    if 90.0 < deg % 360.0 < 270.0:
+                        deg += 180.0
+                    l1, l2 = _compact_fan_lines(doc.by_xref[pid], is_living_person=pid in living_ids, max_chars=12)
+                    font_sz = 8.0 if g == 4 else 6.5
+                else:
+                    deg = math.degrees(mid_a) + 90.0
+                    max_c = 18 if g <= 2 else 13
+                    l1, l2 = _compact_fan_lines(doc.by_xref[pid], is_living_person=pid in living_ids, max_chars=max_c)
+                    font_sz = 10.0 if g <= 2 else 8.5
+                if l2:
+                    svg_parts.append(
+                        f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="middle" fill="#f8fafc" '
+                        f'font-size="{font_sz}" transform="rotate({deg:.1f} {tx:.1f} {ty:.1f})">'
+                        f'<tspan x="{tx:.1f}" dy="-0.3em">{html.escape(l1)}</tspan>'
+                        f'<tspan x="{tx:.1f}" dy="1.15em" fill="#cbd5e1" font-size="{max(font_sz - 1.0, 6.0):.1f}">'
+                        f"{html.escape(l2)}</tspan></text>"
+                    )
+                else:
+                    svg_parts.append(
+                        f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="middle" dominant-baseline="middle" '
+                        f'fill="#f8fafc" font-size="{font_sz}" transform="rotate({deg:.1f} {tx:.1f} {ty:.1f})">'
+                        f"{html.escape(l1)}</text>"
+                    )
 
+    legends = {
+        "gaps": (
+            "Legend (gaps): Solid Emerald = Proved (2+ independent sources) | "
+            "Dashed Amber = Single-source | Dashed Red = Weak | Dashed Slate = Missing"
+        ),
+        "xdna": (
+            "Legend (xdna): Solid Teal = Fibonacci X-DNA Eligible Ancestor | "
+            "Dashed Slate = Ineligible (M -> M blocked) or Missing"
+        ),
+        "collapse": (
+            "Legend (collapse): Solid Violet = Pedigree-Collapse Duplicate Ancestor | "
+            "Solid Blue = Unique Ancestor | Dashed Slate = Missing"
+        ),
+    }
     svg_parts.append(
-        '<text x="480" y="545" text-anchor="middle" fill="#94a3b8" font-size="11">'
-        "Legend (gaps): Solid Emerald = Proved (2+ independent sources) | Dashed Amber = Single-source | "
-        "Dashed Red = Weak | Dashed Slate = Missing</text>"
+        f'<text x="480" y="555" text-anchor="middle" fill="#94a3b8" font-size="11">'
+        f"{html.escape(legends.get(overlay, legends['gaps']))}</text>"
     )
     svg_parts.append("</svg>\n")
     return "\n".join(svg_parts)
