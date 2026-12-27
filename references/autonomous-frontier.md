@@ -60,3 +60,10 @@ In addition to Wikidata/Commons (`scripts/frontier_crawler.py`), agentic session
 - **Chronicling America API (`https://chroniclingamerica.loc.gov/search/pages/results/?andtext=<query>&format=json`):** Free Library of Congress JSON API over historic US newspapers (1756–1963) for immigrant obituaries, marriage notices, and naturalization items.
 - **Europeana Search API (`https://api.europeana.eu/record/v2/search.json`):** European museum, library, and archive metadata and portraits (free API key registration; filter by `reusability=open` for portraits).
 - **Open Archives API (`https://api.openarch.nl/1.0/records/search.json?name=<query>`):** Free JSON API over Dutch and Belgian civil, church, and population records.
+- **France INSEE MatchID API (`https://deces.matchid.io/deces/api/v1/search`):** Free JSON API over 28M+ French civil deaths (1970-present) with exact birth/death dates and INSEE commune codes.
+- **Germany GOV Historical Gazetteer API (`https://gov.genealogy.net/api/`):** Free historical place-hierarchy resolution for German, Prussian, and Austro-Hungarian jurisdictions.
+- **World Historical Gazetteer API (`https://whgazetteer.org/api/index/`):** Free global historical toponym and border reconciliation API.
+- **Australia Trove v3 API (`https://api.trove.nla.gov.au/v3/result`) & New Zealand DigitalNZ (`https://api.digitalnz.org/v3/records.json`):** Digitized historical newspapers and gazettes.
+- **Netherlands Delpher SRU (`https://jsru.kb.nl/sru/sru`):** Free XML/SRU search over historical Dutch newspapers and books.
+- **Universal IIIF Fetch (`scripts/iiif_fetch.py`):** Pulls high-resolution manuscript pages or region crops directly from IIIF v2/v3 manifests (BnF Gallica, LoC, Vatican, Bodleian, British Library, Europeana, ONB, BSB, Polona, Riksarkivet).
+- **Probabilistic Record Linkage (`scripts/match_score.py`):** Score candidate matches with Fellegi-Sunter log-likelihood ratios, Daitch-Mokotoff Soundex, Double Metaphone, 10 global naming systems, and the ABE homonym runner-up margin guard before merging any external hit.

@@ -49,3 +49,28 @@ For large runs of 18th–early 20th century handwritten Cyrillic cursive (`ск�
 - **`Russian Civil Records` (DoJR / IAJGS)**: ~7.3% CER tuned for tabular vital registers from the Pale of Settlement, Congress Poland, Ukraine, and Imperial provinces.
 - **Open-source self-hosted alternatives:** For teams that need fully local, open-source HTR/OCR without cloud credits, **eScriptorium** (`gitlab.com/scripta/escriptorium`, built on Kraken for handwritten segmentation, transcription, and custom model training) and **OCR4all** (`ocr4all.org`, tailored for historical printed books and gazettes) export standard PAGE XML / ALTO files that feed directly into `scripts/htr_search.py`.
 - **Tips:** Check whether a model retains pre-1918 letters (`ѣ`, `ѳ`, `і`, terminal `ъ`) or modernizes them so downstream `htr_search.py` queries stay consistent; for a single priest's or clerk's hand across hundreds of pages, transcribing **20–50 ground-truth pages** to fine-tune a custom model routinely drops CER below 5%.
+
+
+## HTR vs. VLM Decision Matrix (2025-2026)
+
+| Scenario | Recommended Tool | Why |
+|---|---|---|
+| Single page or 2-5 key vital records in clean 19th-20th c. hand | Frontier VLM (2-pass diplomatic prompt, `temperature=0`) | Fast, understands tabular headers and Latin/Cyrillic/Hebrew abbreviations |
+| Multi-volume parish registers, census runs, or dense Kurrent/Secretary Hand (>20 pages) | Specialized HTR (**Transkribus** PyLaia / **eScriptorium** Kraken / **OCR4all**) + `scripts/htr_search.py` | 2-5% CER after fine-tuning on 20-50 ground-truth pages; zero hallucinated names |
+| Printed 19th-20th c. gazettes, directories, newspapers | Native OCR / `scripts/bulk_ocr.py` + `scripts/table_index.py` | Fast deterministic indexing across thousands of pages |
+
+## Mandatory Two-Pass Diplomatic Prompt for VLMs
+
+When transcribing a handwritten scan with a vision-language model:
+1. **Set `temperature=0`** and crop the target entry cleanly (`scripts/iiif_fetch.py` region crop or tight image crop).
+2. **Pass 1 (Diplomatic / Graphetic — CATMuS discipline):** Transcribe line-by-line *exactly* as written, preserving original spelling, archaic letters, abbreviations, and strikeouts; mark unreadable letters as `[?]`, never guess a surname from context, and **never** run a blind "fix your own OCR" self-correction pass (which silently overwrites rare surnames with common ones).
+3. **Pass 2 (Structured Normalization):** In a separate block, map each diplomatic token to normalized modern spelling, Gregorian date, and role (child, parents, godparents/witnesses, residence, estate/occupation), flagging every uncertain reading for human confirmation.
+
+## Global Script Cheat Sheets
+
+- **German Kurrent / Sütterlin (1600-1941):** Watch `e` vs `n`/`u` (u has a curve/breve above), `c` vs `i`, long `s` (`ſ`) vs `f` vs `h`, `K` vs `R`, and Latin-script switches used for proper names/surnames inside Kurrent prose.
+- **English Secretary Hand (1500-1700):** Watch `c`/`r`/`t` confusion, open-top `e` (looks like inverted `e`), `h` descending below the line, thorn `þ` rendered as `y` (`ye` = `the`), and Latinized given names in parish registers (`Gulielmus`, `Jacobus`, `Maria`, `Joannes`).
+- **Ecclesiastical Latin & Catholic Registers:** Standard formulas `baptizatus est`, `filius legitimus` (`f.l.`), `patrini` (godparents), `coniuges` (spouses), `vidua`/`viduus`, `sepultus est`; months `7bris` (Sept), `8bris` (Oct), `9bris` (Nov), `10bris` / `Xbris` (Dec).
+- **Hebrew / Yiddish Gravestones & Metrical Books:** Read right-to-left; abbreviations `פ״נ` (*Po Nikbar*, here lies), `תנצב״ה` (closing blessing), `בן`/`בת` (son/daughter of), `הלוי`/`הכהן` (Levite/Kohen); decode Hebrew gematria years with `scripts/gedcom_tool.py calendar <year> --to hebrew-gematria`.
+- **Church Slavonic Numerals (16th-18th c. Russian registers):** Decode Byzantine Anno Mundi years (e.g. `҂зрчз` = 7197 AM = 1688/1689 CE) with `scripts/gedcom_tool.py calendar <numeral> --to cyrillic-numeral`.
+- **Ottoman Turkish / CJK Genealogies:** Ottoman *Nüfus Defterleri* use Arabic script with *Rika*/*Siyaqat* numerals; Chinese *Jiapu*, Japanese *Koseki*, and Korean *Jokbo* read top-to-bottom, right-to-left in vertical columns and list generational poem characters (*Zibei*/*Dollimja*).

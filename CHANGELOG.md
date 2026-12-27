@@ -2,6 +2,19 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [2.2.0] - 2026-12-27
+
+### Added — Global Probabilistic Linkage, IIIF & Paleography 2.0
+- **Global Probabilistic Record Linkage (`scripts/match_score.py` + `tests/test_match_score.py`):**
+  - Multi-branch **Daitch-Mokotoff Soundex** (6-digit codes for Eastern European / Ashkenazi / German surnames), compact **Double Metaphone**, and **Jaro-Winkler** similarity.
+  - **10 global naming-system normalizers:** `slavic`, `hispanic`, `nordic`, `germanic`, `ashkenazi`, `scottish_irish`, `arabic`, `east_asian`, `dutch`, and `french`.
+  - **Fellegi-Sunter** log-likelihood ratio (`llr_bits` + posterior probability) with surname term-frequency (TF) weight adjustment and **Abramitzky-Boustan-Eriksson (ABE)** homonym runner-up margin guard (`rank`).
+- **Universal IIIF Fetcher (`scripts/iiif_fetch.py` + `tests/test_iiif_fetch.py`):**
+  - Parses IIIF Presentation API v2 and v3 manifests, detects 12 major national libraries/archives, builds Image API v2/v3 full/preview/crop URLs, and provides a polite `--dry-run`-first downloader.
+- **2025-2026 Paleography & Open API Reference Upgrades:**
+  - `references/paleography-and-scans.md`: HTR vs. VLM decision matrix, mandatory two-pass diplomatic transcription prompt (`temperature=0`, CATMuS discipline, no blind self-correction), and script cheat sheets (German Kurrent, English Secretary Hand, Ecclesiastical Latin, Hebrew/Yiddish, Church Slavonic numerals, Ottoman/CJK).
+  - `references/western-northern-europe.md` & `references/autonomous-frontier.md`: added France INSEE MatchID, Germany GOV Historical Gazetteer, World Historical Gazetteer, Netherlands Delpher SRU, Czechia ActaPublica/DigiArchiv, Hungary Hungaricana, Australia Trove v3, and New Zealand DigitalNZ/Papers Past.
+
 ## [2.1.0] - 2026-12-27
 
 ### Added — Proof Engine & Safe GEDCOM

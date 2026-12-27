@@ -5,7 +5,7 @@ license: MIT
 compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "2.1.0"
+  version: "2.2.0"
   language: "en"
   reply_language: "user"
   region: "Global (North America, UK/Ireland, Western/Northern/Eastern Europe, ex-USSR/Russian Empire, Latin America, Middle East, Asia, Africa, diaspora)"
@@ -111,6 +111,8 @@ Genealogy research is inherently multi-sprint: each verified document uncovers n
 |---|---|
 | `scripts/gedcom_tool.py` | Validate GEDCOM 5.5.1 (pointers, cycles, calendar dates, chronology, homonyms, independence groups, living, unlinked/orphaned media), proof-chain auditor (`check`), relative interview generator (`questions`), kinship/Wright's $F$/Shared cM v4 calculator (`rel`), byte-preserving GEDCOM `patch` with diff/backups, multi-calendar converter (`calendar`: Julian/Gregorian/French Republican/Hebrew gematria/Cyrillic numerals), media manifest, export Gramps XML / GEDCOM 7.0 / JSON / CSV, printable `report` (`ahnentafel`, `family-book`), bundle `.gdz` / `.gpkg`, `research-log`, and `record-update` |
 | `scripts/proof_engine.py` | Core stdlib engine backing `gedcom_tool.py check`, `questions`, `rel`, `patch`, and extended `calendar` conversions |
+| `scripts/match_score.py` | Global probabilistic record linkage (Fellegi-Sunter LLR + TF adjustment + ABE homonym margin guard, Daitch-Mokotoff Soundex, Double Metaphone, Jaro-Winkler, 10 global naming systems) |
+| `scripts/iiif_fetch.py` | Universal IIIF Presentation v2/v3 manifest parser & Image API URL builder / polite downloader (10+ national libraries) |
 | `scripts/build_atlas.py` | Build standalone static HTML atlas (tree, Photo Gallery view, geocoded map, military/repression timeline, updates feed, restored/colorized photo lightbox with `Original \| Restored \| Color` toggle, multi-edition isolation, and automatic living-person redaction) |
 | `scripts/restore_photos.py` | Historical photo classification (`inventory` with hard archival-document guard + HSV/CIELAB color check), deterministic OpenCV `baseline`, two-step Gemini/Nano Banana `restore`, WebP `promote`, and `sync-cutouts` |
 | `scripts/dna_triangulate.py` | IBD segment triangulation (standard + Familio), ICW shared-match clustering, parental subtraction (`subtract`), Y-SNP/mtDNA compatibility, raw VCF trio Mendelian verification & phasing, and ROH endogamy check |

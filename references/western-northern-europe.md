@@ -36,3 +36,15 @@ Use for free state, departmental, ecclesiastical, and open-API portals across Fr
 - **Riksarkivet (`sok.riksarkivet.se` — Sweden):** Completely free digitized Swedish church books, **husförhörslängder** (household examination rolls tracking every family member year-by-year with literacy and migration notes), and estate inventories (*bouppteckningar*).
 - **Digitalarkivet (`digitalarkivet.no` — Norway):** Free digitized Norwegian parish registers, national censuses (1801–1920), and emigration protocols.
 - **Arkivalieronline (`sa.dk` — Denmark)** & **HisKi / National Archives of Finland (`astia.narc.fi`):** Free parish, communion-book (*rippikirja*), and census records.
+
+
+## Free Open APIs & Regional Portals (Europe & Global Extensions)
+
+- **France — INSEE MatchID Death Index (`deces.matchid.io` / open REST API):** Free searchable registry of 28M+ French deaths since 1970 (exact birth date, birth commune INSEE code, death date, death commune) — no login required.
+- **Germany — GOV Historical Gazetteer (`gov.genealogy.net` REST API):** Authoritative historical place-hierarchy API mapping changing German, Prussian, Silesian, Pomeranian, and Austro-Hungarian jurisdictions across centuries.
+- **Worldwide Historical Places — World Historical Gazetteer (`whgazetteer.org` API):** Open API reconciling historical toponyms, shifting borders, and variant spellings globally.
+- **Netherlands — Delpher SRU API (`delpher.nl`):** Open SRU/XML search across millions of historical Dutch newspapers, books, and periodicals (17th-20th c.) alongside Open Archives (`openarch.nl`).
+- **Czechia & Moravia:** **ActaPublica (`mza.cz`)**, **SOA Třeboň DigiArchiv (`digi.ceskearchivy.cz`)**, **SOA Praha (`ebadatelna.soapraha.cz`)**, and **Zemský archiv Opava** — free high-resolution parish registers, *sčítání lidu* (censuses), and land books (*gruntovní knihy*).
+- **Hungary & Carpathian Basin:** **Hungaricana (`hungaricana.hu`)** & **Arcanum** — free digitized Austro-Hungarian military lists, directories, cadastral maps, and census microfilms.
+- **Australia & New Zealand:** **Trove v3 API (`trove.nla.gov.au`, free key)** for digitized Australian newspapers & gazettes; **DigitalNZ API & Papers Past (`paperspast.natlib.govt.nz`)** for New Zealand historical newspapers and BDM cross-checks.
+- **Universal IIIF Archival Images (`scripts/iiif_fetch.py`):** Pull high-resolution scans or targeted region crops directly from IIIF v2/v3 manifests published by BnF Gallica, Library of Congress, Vatican Library, Bodleian, British Library, Europeana, e-codices, Austrian National Library (ONB), BSB Munich, Polona, Swedish Riksarkivet, and Digitalarkivet.

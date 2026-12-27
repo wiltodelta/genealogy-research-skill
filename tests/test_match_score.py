@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.match_score import (
+    daitch_mokotoff,
+    double_metaphone,
+    jaro_winkler,
+    main,
+    normalize_surname,
+    rank_candidates,
+    score_pair,
+)
+
+
+def test_daitch_mokotoff_and_double_metaphone() -> None:
+    # Classic Eastern European / Ashkenazi equivalences share a 6-digit D-M code
+    dm_schwartz = set(daitch_mokotoff("Schwartz"))
+    dm_shvarts = set(daitch_mokotoff("Shvarts"))
+    dm_cyrillic = set(daitch_mokotoff("Шварц"))
+    assert dm_schwartz & dm_shvarts
+    assert dm_schwartz & dm_cyrillic
+    assert all(len(code) == 6 and code.isdigit() for code in dm_schwartz)
+
+    # Double Metaphone groups Schmidt / Schmitt and Meyer / Meier
+    assert set(double_metaphone("Schmidt")) & set(double_metaphone("Schmitt"))
+    assert set(double_metaphone("Smith")) & set(double_metaphone("Smyth"))
+    assert jaro_winkler("Vetrov", "Vetroff") > 0.85
+
+
+def test_ten_global_naming_systems() -> None:
+    assert "vetrov" in normalize_surname("Ветрова", system="slavic")
+    assert normalize_surname("García de la Cruz", system="hispanic") == ["garcia", "cruz"]
+    assert "anders" in normalize_surname("Andersdotter", system="nordic")
+    assert normalize_surname("von Müller", system="germanic") == ["muller"]
+    assert "shvarts" in normalize_surname("Schwartz", system="ashkenazi") or "shwartz" in normalize_surname(
+        "Schwartz", system="ashkenazi"
+    )
+    assert "macdonald" in normalize_surname("McDonald", system="scottish_irish")
+    assert "hasan" in normalize_surname("al-Hasan", system="arabic")
+    assert "zhang" in normalize_surname("Chang", system="east_asian")
+    assert normalize_surname("van der Berg", system="dutch") == ["berg"]
+    assert normalize_surname("Tremblay dit Luçon", system="french") == ["tremblay", "lucon"]
+
+
+def test_fellegi_sunter_and_abe_homonym_margin(tmp_path: Path) -> None:
+    query = {
+        "surname": "Шварц",
+        "given_name": "Иван",
+        "birth_year": 1888,
+        "birth_place": "Odessa",
+        "sex": "M",
+        "father_name": "Petr",
+    }
+    good = {
+        "id": "rec_good",
+        "surname": "Schwartz",
+        "given_name": "Ivan",
+        "birth_year": 1889,
+        "birth_place": "Odessa, Kherson",
+        "sex": "M",
+        "father_name": "Petr",
+    }
+    bad = {
+        "id": "rec_bad",
+        "surname": "Orlov",
+        "given_name": "Nikolay",
+        "birth_year": 1860,
+        "birth_place": "Tver",
+        "sex": "M",
+    }
+    res_good = score_pair(query, good, name_system="ashkenazi")
+    res_bad = score_pair(query, bad, name_system="ashkenazi")
+    assert res_good["verdict"] == "strong-match"
+    assert res_bad["verdict"] == "non-match"
+    assert res_good["llr_bits"] > res_bad["llr_bits"] + 15.0
+
+    # Rare surname carries strictly higher LLR than common surname
+    rare_llr = score_pair(query, good, name_system="ashkenazi", surname_freq=0.0005)["llr_bits"]
+    common_llr = score_pair(query, good, name_system="ashkenazi", surname_freq=0.05)["llr_bits"]
+    assert rare_llr > common_llr
+
+    # ABE homonym guard: two nearly identical candidates must return ambiguous-homonym
+    twin = dict(good, id="rec_twin", birth_year=1888)
+    ambiguous = rank_candidates(query, [good, twin], name_system="ashkenazi", min_margin=3.0)
+    assert ambiguous["decision"] == "ambiguous-homonym"
+    assert ambiguous["winner"] is None
+
+    clear = rank_candidates(query, [good, bad], name_system="ashkenazi", min_margin=3.0)
+    assert clear["decision"] == "accept"
+    assert clear["winner"] == "rec_good"
+
+    # CLI smoke test
+    qf = tmp_path / "q.json"
+    cf = tmp_path / "c.json"
+    qf.write_text(json.dumps(query), encoding="utf-8")
+    cf.write_text(json.dumps([good, bad]), encoding="utf-8")
+    assert main(["phonetic", "Schwartz"]) == 0
+    assert main(["normalize", "Ветрова", "--system", "slavic"]) == 0
+    assert main(["rank", str(qf), str(cf), "--system", "ashkenazi"]) == 0
