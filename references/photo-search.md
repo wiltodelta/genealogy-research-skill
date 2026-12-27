@@ -15,6 +15,7 @@ Search for historical photographs alongside documentary records and index them i
    - Search by surname + given name/patronymic (test both modern and pre-reform spellings) and filter by category (photographs, graphics, painting).
    - Inspect each exhibit carefully to confirm it depicts the specific person (not a namesake, building, estate, or generic genre scene) and record the museum name, inventory number, and Goskatalog exhibit ID as provenance.
    - **GEDCOM hygiene:** Museum exhibit titles frequently contain line breaks or Unicode em/en dashes that break single-line GEDCOM 5.5.1 tags; collapse all whitespace/newlines and normalize dashes before writing `2 TITL` or `1 NOTE`.
+   - **European museums (`Europeana`):** For Western/Central European, Baltic, Polish, German, Swiss, or Italian branches, search **Europeana** (`europeana.eu` and its open Search API) as a European counterpart to Goskatalog for museum portraits, engravings, and archival photographs, checking each item's rights statement before reuse.
 7. **Wikimedia Commons & Wikidata portraits (`P18`):**
    - **Never construct `/thumb/.../800px-...` URLs by hand** — Wikimedia Commons rejects synthetic thumbnail paths with HTTP 400. Always query the MediaWiki `imageinfo` API with `iiurlwidth=900` (`iiprop=url|size|mime|extmetadata`) to obtain the canonical `thumburl`, pixel dimensions, MIME type, and `LicenseShortName`.
    - Enforce an open-license gate (`Public domain`, `CC0`, `CC BY`, `PD-*`) and minimum dimensions (`>= 180px` on the shorter side).

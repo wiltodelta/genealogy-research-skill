@@ -344,6 +344,77 @@ def _source_independence_groups(doc: GedcomDocument) -> dict[str, str]:
     return groups
 
 
+_MONTH_DAYS: dict[str, int] = {
+    "JAN": 31,
+    "FEB": 28,
+    "MAR": 31,
+    "APR": 30,
+    "MAY": 31,
+    "JUN": 30,
+    "JUL": 31,
+    "AUG": 31,
+    "SEP": 30,
+    "OCT": 31,
+    "NOV": 30,
+    "DEC": 31,
+}
+_FULL_GEDCOM_DATE_RE = re.compile(
+    r"(?:@#D(JULIAN|GREGORIAN)@\s+)?(?:\b(?:ABT|BEF|AFT|EST|CAL)\s+)?(\d{1,2})\s+"
+    r"(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+(\d{3,4})\b",
+    re.IGNORECASE,
+)
+
+
+def _is_valid_calendar_date(date_val: str) -> bool:
+    """Validate day-of-month bounds for explicit DD MON YYYY GEDCOM dates (Julian & Gregorian)."""
+    for m in _FULL_GEDCOM_DATE_RE.finditer(date_val):
+        cal = (m.group(1) or "GREGORIAN").upper()
+        day = int(m.group(2))
+        mon = m.group(3).upper()
+        year = int(m.group(4))
+        max_day = _MONTH_DAYS[mon]
+        if mon == "FEB":
+            is_leap = (year % 4 == 0) if cal == "JULIAN" else ((year % 4 == 0 and year % 100 != 0) or (year % 400 == 0))
+            if is_leap:
+                max_day = 29
+        if day < 1 or day > max_day:
+            return False
+    return True
+
+
+def _find_ancestor_cycles(doc: GedcomDocument) -> list[str]:
+    """Return sorted INDI xrefs that are their own ancestor via FAMC -> HUSB/WIFE."""
+    parents_of: dict[str, list[str]] = {}
+    for indi in doc.records_by_tag("INDI"):
+        if not indi.xref:
+            continue
+        ps: list[str] = []
+        for famc in indi.find_all("FAMC"):
+            fam = doc.by_xref.get(famc.value)
+            if fam is None or fam.tag != "FAM":
+                continue
+            for role in ("HUSB", "WIFE"):
+                for pnode in fam.find_all(role):
+                    if pnode.value in doc.by_xref:
+                        ps.append(pnode.value)
+        parents_of[indi.xref] = ps
+
+    cyclic: list[str] = []
+    for start in sorted(parents_of):
+        stack = list(parents_of[start])
+        seen: set[str] = set()
+        while stack:
+            cur = stack.pop()
+            if cur == start:
+                cyclic.append(start)
+                break
+            if cur in seen:
+                continue
+            seen.add(cur)
+            stack.extend(parents_of.get(cur, ()))
+    return cyclic
+
+
 def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> dict[str, Any]:
     """Run deterministic structural, chronological, homonym, source, evidence, and privacy checks."""
     errors: list[str] = []
@@ -356,8 +427,11 @@ def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> d
 
     if not doc.records or doc.records[0].tag != "HEAD":
         errors.append("Missing HEAD record at start of GEDCOM.")
-    if not doc.records or doc.records[-1].tag != "TRLR":
+    trlr_indices = [i for i, rec in enumerate(doc.records) if rec.tag == "TRLR"]
+    if not trlr_indices or doc.records[-1].tag != "TRLR":
         errors.append("Missing TRLR record at end of GEDCOM.")
+    if any(i < len(doc.records) - 1 for i in trlr_indices):
+        errors.append("Records found after TRLR.")
 
     # 1. Pointer integrity & reciprocal links
     for indi in individuals:
@@ -379,6 +453,8 @@ def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> d
 
     for fam in families:
         fxref = fam.xref or "<missing-fam>"
+        if not (fam.find_all("HUSB") or fam.find_all("WIFE") or fam.find_all("CHIL")):
+            warnings.append(f"{fxref}: empty family record with no spouses or children")
         for role in ("HUSB", "WIFE"):
             for node in fam.find_all(role):
                 target = doc.by_xref.get(node.value)
@@ -404,6 +480,18 @@ def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> d
 
     for rec in doc.records:
         check_pointers(rec, rec.xref or rec.tag)
+
+    for cyc_xref in _find_ancestor_cycles(doc):
+        errors.append(f"{cyc_xref}: ancestor cycle detected (individual is their own ancestor)")
+
+    def check_calendar_dates(node: GedcomNode, owner: str) -> None:
+        if node.tag == "DATE" and node.value and not _is_valid_calendar_date(node.value):
+            errors.append(f"{owner}: invalid calendar date '{node.value}'")
+        for child in node.children:
+            check_calendar_dates(child, owner)
+
+    for rec in individuals + families:
+        check_calendar_dates(rec, rec.xref or rec.tag)
 
     # 2. Chronology & event-level evidence-independence checks
     for indi in individuals:

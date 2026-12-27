@@ -2,6 +2,20 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- **Hardened GEDCOM 5.5.1 validator** (`scripts/gedcom_tool.py` + `tests/test_gedcom_tool.py`):
+  - Ancestor cycle detection (`FAMC -> HUSB/WIFE` own-ancestor loops).
+  - Exact calendar-date validation for `DD MON YYYY` dates (catching impossible dates such as `30 FEB`, `31 APR`, and Gregorian `29 FEB 1900` while accepting Julian `@#DJULIAN@ 29 FEB 1900`).
+  - Empty `FAM` record warnings and trailing-record-after-`TRLR` errors.
+- **Expanded international & open-API source catalog** (`references/`):
+  - `references/seed-sources.md` & `references/germans-mennonites-diaspora.md`: added Matricula Online, Portale Antenati, Chronicling America, Reclaim The Records, Europeana & API, Open Archives (`openarch.nl`), Internet Archive Genealogy, WikiTree & API, mitoYDNA, and DNA Painter.
+  - `references/dna-genealogy.md`: added `mitoYDNA` for free open Y-DNA/mtDNA matching.
+  - `references/paleography-and-scans.md`: added self-hosted open-source HTR/OCR alternatives `eScriptorium` and `OCR4all` (PAGE XML / ALTO output compatible with `scripts/htr_search.py`).
+  - `references/photo-search.md`: added Europeana as a European museum portrait counterpart to Goskatalog.
+  - `references/autonomous-frontier.md`: documented open APIs for agentic discovery beyond Wikidata (`WikiTree API`, `Chronicling America API`, `Europeana Search API`, `Open Archives API`).
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

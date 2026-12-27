@@ -482,3 +482,46 @@ def test_verify_restoration_manifest_and_bundle_includes_derivatives(tmp_path: P
     assert "media/colorized/ancestor.webp" in names
     assert "media/photos/living.jpg" not in names
     assert "media/restored/living.webp" not in names
+
+
+def test_validate_catches_cycles_invalid_calendar_dates_empty_family_and_after_trlr() -> None:
+    ged = (
+        "0 HEAD\n"
+        "1 GEDC\n"
+        "2 VERS 5.5.1\n"
+        "0 @I1@ INDI\n"
+        "1 NAME Petr /Vetrov/\n"
+        "1 BIRT\n"
+        "2 DATE 30 FEB 1890\n"
+        "1 DEAT\n"
+        "2 DATE 29 FEB 1900\n"
+        "1 FAMS @F1@\n"
+        "1 FAMC @F2@\n"
+        "0 @I2@ INDI\n"
+        "1 NAME Ivan /Vetrov/\n"
+        "1 BIRT\n"
+        "2 DATE @#DJULIAN@ 29 FEB 1900\n"
+        "1 FAMS @F2@\n"
+        "1 FAMC @F1@\n"
+        "0 @F1@ FAM\n"
+        "1 HUSB @I1@\n"
+        "1 CHIL @I2@\n"
+        "0 @F2@ FAM\n"
+        "1 HUSB @I2@\n"
+        "1 CHIL @I1@\n"
+        "0 @F3@ FAM\n"
+        "0 TRLR\n"
+        "0 @I3@ INDI\n"
+        "1 NAME Trailing /Record/\n"
+        "0 TRLR\n"
+    )
+    report = validate_gedcom(parse_gedcom(ged), reference_year=2026)
+    errs = "\n".join(report["errors"])
+    warns = "\n".join(report["warnings"])
+    assert "Records found after TRLR" in errs
+    assert "@I1@: ancestor cycle detected" in errs
+    assert "@I2@: ancestor cycle detected" in errs
+    assert "@I1@: invalid calendar date '30 FEB 1890'" in errs
+    assert "@I1@: invalid calendar date '29 FEB 1900'" in errs
+    assert "@I2@: invalid calendar date" not in errs  # Julian 1900 IS a leap year
+    assert "@F3@: empty family record" in warns

@@ -132,9 +132,19 @@ Select routes by question, historical jurisdiction, and period. Always verify cu
 | B | diaspora | JewishGen | https://www.jewishgen.org/ | All-Ukraine, Belarus, Lithuania, Bessarabia, and Poland Jewish vital, revision, and Yizkor indexes (1750–1945). Verify against original scans. |
 | B | diaspora | Geneteka (PTG) | https://geneteka.genealodzy.pl/ | Indexed parish records across Poland, Lithuania, Belarus, and western Ukraine (1650–1945). Verify effective filters and open underlying scans. |
 | B | diaspora | Steve Morse One-Step / Ellis Island | https://stevemorse.org/ | Ship manifests, naturalization indexes, and US census locators for ex-USSR immigrants (1880–1950). |
+| A | diaspora | Matricula Online | https://data.matricula-online.eu/ | Free digitized church registers across Germany, Austria, Poland, Serbia, and Central Europe (1600–1930). |
+| A | diaspora | Portale Antenati (Italian State Archives) | https://antenati.cultura.gov.it/ | Free Italian State Archives portal with digitized civil-registration books and name indexes (1800–1940). |
+| A | diaspora | Chronicling America (Library of Congress) | https://chroniclingamerica.loc.gov/ | Free searchable historic US newspapers (1756–1963) with JSON API for immigrant obituaries and local notices. |
+| A | diaspora | Reclaim The Records | https://www.reclaimtherecords.org/ | Free public-domain vital, marriage, death, and naturalization indexes (especially New York and US states) obtained via FOIA. |
+| A | diaspora | Europeana & Europeana APIs | https://www.europeana.eu/ | European digital cultural-heritage portal and open API covering museum portraits, engravings, and archival documents. |
+| B | diaspora | Open Archives (openarch.nl) & API | https://www.openarch.nl/ | Search engine and open API for Dutch and Belgian civil, church, and population registers. |
+| B | diaspora | Internet Archive Genealogy | https://archive.org/details/genealogy | Free digitized family histories, local chronicles, city directories, and genealogy periodicals. |
+| C | diaspora | WikiTree & WikiTree API | https://www.wikitree.com/ | Collaborative single-tree community with free API (`github.com/wikitree/wikitree-api`) for profiles, ancestors, and biographies; corroborate against primary records. |
 | C | diaspora | VGD Forum (Всероссийское генеалогическое древо) | https://forum.vgd.ru/ | Community leads on archival inventories, surname threads, and regional volunteers. Never standalone proof. |
 | B | dna | MyHeritage DNA | https://www.myheritage.com/dna | Largest European/ex-USSR autosomal match pool with Chromosome Browser for IBD segment triangulation (`references/dna-genealogy.md`). |
 | B | dna | Familio DNA | https://familio.org/ | Autosomal DNA matching and settlement-linked surname pool tailored to Russia and ex-USSR; upload/analyze only with explicit consent. |
 | B | dna | 23andMe | https://www.23andme.com/ | High-density autosomal matches and diaspora cousin discovery; broad Y-DNA/mtDNA subclades. |
 | B | dna | FamilyTreeDNA (FTDNA) | https://www.familytreedna.com/ | Big Y-700 high-resolution Y-SNP testing, mtFull Sequence, and autosomal transfers. |
 | B | dna | GEDmatch | https://www.gedmatch.com/ | Cross-platform autosomal comparison, one-to-one segment matching, ROH, and triangulation across kits from different vendors. |
+| B | dna | mitoYDNA | https://www.mitoydna.org/ | Free volunteer-run open database for Y-DNA and mtDNA haplogroups and sequence matching (`references/dna-genealogy.md`). |
+| B | dna | DNA Painter | https://dnapainter.com/ | Chromosome mapping, Shared cM Project v4 relationship probabilities, and WATO hypothesis scoring (`references/dna-genealogy.md`). |

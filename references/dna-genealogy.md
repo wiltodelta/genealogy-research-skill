@@ -53,6 +53,7 @@ python3 scripts/dna_triangulate.py haplogroup --type y-dna --lineage "R1a>R-M417
 
 - **Y-DNA (strictly paternal line):** Two men claiming descent from a common patrilineal ancestor must share the same Y-SNP branch (one may be tested to a deeper downstream subclade than the other, which is compatible; divergent sibling subclades below a split older than the proposed ancestor refute a recent patrilineal link).
 - **mtDNA (strictly maternal line):** Full-sequence mtDNA matches (0–2 coding/control-region differences) corroborate a direct maternal line, while different major haplogroups refute it. Note that shared common mtDNA haplotypes (e.g., H1) can predate surnames by millennia and need archival corroboration.
+- **Open Y-DNA/mtDNA matching (`mitoYDNA`):** In addition to commercial Y/mtDNA databases (FTDNA, YFull), **mitoYDNA** (`mitoydna.org`) provides a free, volunteer-run open database for comparing Y-DNA and mtDNA haplogroups and sequences across testing vendors.
 
 ## 5. Clustering, Parental Subtraction, and WATO
 

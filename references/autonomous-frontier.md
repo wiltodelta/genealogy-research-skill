@@ -51,3 +51,12 @@ When scheduling recurring unattended runs in an agent runtime:
 - **Unrestricted source discovery within safety rules:** Allow the agent to discover new regional archives, digitized newspapers, museum catalogs, cemetery registers, and authorized regional/VPN routes, logging newly discovered sources in a durable `lessons.md` so later runs reuse them.
 - **Human-in-the-loop handoff for CAPTCHAs and logins:** Never bypass CAPTCHAs, anti-bot walls, or paywalls. Instead, finish all independent productive work in the fire, record the blocked URL and which ancestor/branch it unlocks in a pending attention ledger (`attention.json`), and ask the operator once at the end of the session to complete the CAPTCHA or sign in.
 - **Session bounds:** Cap per-run work (e.g., `--batch 100 --max-new 250 --max-portraits 100`) and reserve the final minutes of the time limit for validation, export/atlas rebuild, persistence, and cleanup.
+
+## 4. Open APIs for agentic discovery beyond Wikidata
+
+In addition to Wikidata/Commons (`scripts/frontier_crawler.py`), agentic sessions can query free open APIs directly when researching European, diaspora, or historical branches:
+
+- **WikiTree API (`https://api.wikitree.com/api.php`):** No API key required for public profiles (`action=searchPerson`, `action=getAncestors`, `action=getRelatives`). Useful for 19th–20th century emigrant and Western European profiles; treat user-contributed WikiTree entries as leads and verify cited primary sources.
+- **Chronicling America API (`https://chroniclingamerica.loc.gov/search/pages/results/?andtext=<query>&format=json`):** Free Library of Congress JSON API over historic US newspapers (1756–1963) for immigrant obituaries, marriage notices, and naturalization items.
+- **Europeana Search API (`https://api.europeana.eu/record/v2/search.json`):** European museum, library, and archive metadata and portraits (free API key registration; filter by `reusability=open` for portraits).
+- **Open Archives API (`https://api.openarch.nl/1.0/records/search.json?name=<query>`):** Free JSON API over Dutch and Belgian civil, church, and population records.
