@@ -1587,9 +1587,44 @@ def main(argv: list[str] | None = None) -> int:
     p_upd.add_argument("--date", default=None)
     p_upd.add_argument("--dry-run", action="store_true")
 
-    p_cal = sub.add_parser("calendar", help="Convert YYYY-MM-DD between Julian (Old Style) and Gregorian (New Style)")
-    p_cal.add_argument("iso_date", help="Date in YYYY-MM-DD")
-    p_cal.add_argument("--to", choices=["gregorian", "julian"], required=True)
+    p_cal = sub.add_parser(
+        "calendar",
+        help="Convert dates across Julian, Gregorian, French Republican, Hebrew gematria, and Cyrillic numerals",
+    )
+    p_cal.add_argument("iso_date", help="ISO YYYY-MM-DD date, Hebrew gematria year, or Church Slavonic numeral")
+    p_cal.add_argument(
+        "--to",
+        choices=["gregorian", "julian", "french-republican", "hebrew-gematria", "cyrillic-numeral"],
+        required=True,
+    )
+
+    p_chk = sub.add_parser("check", help="Grade ancestor proof chains and rank weakest links by blast radius")
+    p_chk.add_argument("gedcom", type=Path)
+    p_chk.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
+    p_chk.add_argument("--max-generations", type=int, default=10)
+
+    p_q = sub.add_parser("questions", help="Generate living-safe relative interview questions from GEDCOM gaps")
+    p_q.add_argument("gedcom", type=Path)
+    p_q.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
+    p_q.add_argument("--max-generations", type=int, default=6)
+    p_q.add_argument("--reference-year", type=int, default=None)
+    p_q.add_argument("--out", type=Path, default=None)
+    p_q.add_argument("--force", action="store_true")
+    p_q.add_argument("--dry-run", action="store_true")
+
+    p_rel = sub.add_parser("rel", help="Calculate genealogical relationship, Wright's F, and Shared cM v4 fit")
+    p_rel.add_argument("gedcom", type=Path)
+    p_rel.add_argument("person_a", help="First individual xref")
+    p_rel.add_argument("person_b", help="Second individual xref")
+    p_rel.add_argument("--cm", type=float, default=None, help="Observed shared autosomal DNA in cM")
+
+    p_pat = sub.add_parser("patch", help="Lossless byte-preserving GEDCOM edit with diff preview and backups")
+    p_pat.add_argument("gedcom", type=Path)
+    p_pat.add_argument("--person", required=True, help="Target individual xref")
+    p_pat.add_argument("--tag", required=True, help="Level-1 GEDCOM tag (e.g. BIRT, DEAT, OCCU, NOTE)")
+    p_pat.add_argument("--subtag", default=None, help="Optional level-2 subtag (e.g. DATE, PLAC)")
+    p_pat.add_argument("--value", required=True, help="Value to set")
+    p_pat.add_argument("--apply", action="store_true", help="Write patched file (default is dry-run diff preview)")
 
     p_rlog = sub.add_parser("research-log", help="Record or list archival searches, negative checks, and gated leads")
     p_rlog.add_argument("log_file", type=Path)
@@ -1731,8 +1766,68 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "calendar":
-            direction = "julian-to-gregorian" if args.to == "gregorian" else "gregorian-to-julian"
-            result = convert_calendar(args.iso_date, direction)
+            if args.to in ("gregorian", "julian"):
+                direction = "julian-to-gregorian" if args.to == "gregorian" else "gregorian-to-julian"
+                result = convert_calendar(args.iso_date, direction)
+            else:
+                from scripts.proof_engine import (
+                    decode_cyrillic_numeral,
+                    decode_hebrew_gematria_year,
+                    gregorian_to_french_republican,
+                )
+
+                if args.to == "french-republican":
+                    result = gregorian_to_french_republican(args.iso_date)
+                elif args.to == "hebrew-gematria":
+                    result = decode_hebrew_gematria_year(args.iso_date)
+                else:
+                    result = decode_cyrillic_numeral(args.iso_date)
+            sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+            return 0
+
+        if args.command == "check":
+            from scripts.proof_engine import check_proof_chains
+
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            report = check_proof_chains(doc, args.root, max_generations=args.max_generations)
+            sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            return 0
+
+        if args.command == "questions":
+            from scripts.proof_engine import generate_relative_questions
+
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            md = generate_relative_questions(
+                doc, args.root, max_generations=args.max_generations, reference_year=args.reference_year
+            )
+            if args.out and not args.dry_run:
+                _safe_write_output(args.out, md, args.gedcom, args.force)
+                log.info("Wrote relative interview questions to %s", args.out)
+            elif args.dry_run:
+                log.info("Dry-run: would write %s bytes to %s", len(md), args.out or "stdout")
+            else:
+                sys.stdout.write(md)
+            return 0
+
+        if args.command == "rel":
+            from scripts.proof_engine import calculate_relationship
+
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            result = calculate_relationship(doc, args.person_a, args.person_b, observed_cm=args.cm)
+            sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+            return 0
+
+        if args.command == "patch":
+            from scripts.proof_engine import patch_gedcom_lossless
+
+            result = patch_gedcom_lossless(
+                args.gedcom,
+                person_xref=args.person,
+                tag=args.tag,
+                value=args.value,
+                subtag=args.subtag,
+                apply=args.apply,
+            )
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
             return 0
 

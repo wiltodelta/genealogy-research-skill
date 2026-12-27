@@ -2,6 +2,20 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [2.1.0] - 2026-12-27
+
+### Added — Proof Engine & Safe GEDCOM
+- **Deterministic Proof-Chain Auditor (`gedcom_tool.py check` + `scripts/proof_engine.py`):**
+  - Grades every ancestor link (`proved`, `single-source`, `weak`) using event-level `independence_group` counts and computes each weak link's **blast radius** (number of ancestor nodes depending on it) plus pedigree-collapse warnings.
+- **Relative Interview Question Generator (`gedcom_tool.py questions`):**
+  - Generates printable Markdown interview sheets grouped by paternal/maternal line directly from GEDCOM gaps and weak proof links, automatically excluding living individuals.
+- **Relationship, Kinship & Shared cM v4 Calculator (`gedcom_tool.py rel`):**
+  - Computes exact multi-path Wright's kinship coefficient, inbreeding coefficient $F$, lowest common ancestors (LCAs), English relationship labels (including half-relationships and pedigree collapse), and Shared cM Project v4 plausibility assessment (`--cm`).
+- **Lossless Byte-Preserving GEDCOM Patcher (`gedcom_tool.py patch`):**
+  - Edits a target record in place without reformatting unrelated lines, previews a unified diff by default (`--apply` to write), validates syntax before replacing atomically, and maintains two-tier backups (`.before-patch.ged` + `.bak`).
+- **Multi-Calendar & Numeral Decoders (`gedcom_tool.py calendar --to ...`):**
+  - Added `french-republican` (exact historical equinox-year starts 1792-1805), `hebrew-gematria` (gravestone year decoding, e.g. `תרפ״ג` -> `5683` -> `1922/1923`), and `cyrillic-numeral` (Church Slavonic Byzantine AM years, e.g. `҂зрчз` -> `7197` -> `1688/1689`).
+
 ## [2.0.0] - 2026-12-27
 
 ### Added — Global Edition

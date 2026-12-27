@@ -1,0 +1,692 @@
+#!/usr/bin/env python3
+"""Deterministic proof-chain auditor, relationship/kinship calculator, interview generator,
+lossless GEDCOM patcher, and multi-calendar/Cyrillic-numeral utilities.
+
+Zero external dependencies (Python 3.11+ stdlib only).
+"""
+
+from __future__ import annotations
+
+import difflib
+import heapq
+import os
+import re
+import tempfile
+from datetime import date
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+if __package__:
+    from .gedcom_tool import (
+        GedcomDocument,
+        GedcomNode,
+        _event_year_bounds,
+        _source_independence_groups,
+        is_living,
+        parse_gedcom,
+    )
+else:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from scripts.gedcom_tool import (
+        GedcomDocument,
+        GedcomNode,
+        _event_year_bounds,
+        _source_independence_groups,
+        is_living,
+        parse_gedcom,
+    )
+
+# Compact Shared cM Project v4 (Blaine Bettinger, 2020) reference ranges (avg, low, high)
+SHARED_CM_V4: dict[str, tuple[float, float, float]] = {
+    "Parent/Child": (3485.0, 2376.0, 3720.0),
+    "Full Sibling": (2613.0, 1613.0, 3488.0),
+    "Half Sibling": (1759.0, 1160.0, 2436.0),
+    "Grandparent/Grandchild": (1754.0, 984.0, 2462.0),
+    "Aunt/Uncle": (1741.0, 1201.0, 2282.0),
+    "Half Aunt/Uncle": (871.0, 492.0, 1315.0),
+    "Great-Grandparent": (887.0, 485.0, 1486.0),
+    "Great-Aunt/Uncle": (850.0, 330.0, 1467.0),
+    "1st Cousin": (866.0, 396.0, 1397.0),
+    "Half 1st Cousin": (449.0, 156.0, 979.0),
+    "1st Cousin 1x Removed": (433.0, 102.0, 980.0),
+    "Half 1st Cousin 1x Removed": (224.0, 62.0, 469.0),
+    "2nd Great-Grandparent": (444.0, 176.0, 712.0),
+    "2nd Cousin": (229.0, 41.0, 592.0),
+    "Half 2nd Cousin": (120.0, 10.0, 325.0),
+    "2nd Cousin 1x Removed": (122.0, 14.0, 353.0),
+    "3rd Cousin": (73.0, 0.0, 234.0),
+    "3rd Cousin 1x Removed": (48.0, 0.0, 192.0),
+    "4th Cousin": (35.0, 0.0, 139.0),
+}
+
+# Proof grade rank: higher is stronger
+PROOF_RANK = {"weak": 0, "single-source": 1, "proved": 2}
+
+
+def _norm_xref(raw: str) -> str:
+    s = raw.strip()
+    return s if s.startswith("@") and s.endswith("@") else f"@{s.strip('@')}@"
+
+
+def _display_name(indi: GedcomNode) -> str:
+    n = indi.find_first("NAME")
+    return (n.value if n else (indi.xref or "")).replace("/", "").strip()
+
+
+def _parent_edges(doc: GedcomDocument) -> dict[str, list[tuple[str, str, GedcomNode]]]:
+    """Map child_xref -> list of (parent_xref, role_label, fam_node)."""
+    edges: dict[str, list[tuple[str, str, GedcomNode]]] = {}
+    for indi in doc.records_by_tag("INDI"):
+        if not indi.xref:
+            continue
+        out: list[tuple[str, str, GedcomNode]] = []
+        for famc in indi.find_all("FAMC"):
+            fam = doc.by_xref.get(famc.value)
+            if fam is None or fam.tag != "FAM":
+                continue
+            for role, label in (("HUSB", "father"), ("WIFE", "mother")):
+                pnode = fam.find_first(role)
+                if pnode and pnode.value in doc.by_xref:
+                    out.append((pnode.value, label, fam))
+        edges[indi.xref] = out
+    return edges
+
+
+def _grade_parent_edge(child: GedcomNode, fam: GedcomNode, indep_groups: dict[str, str]) -> tuple[str, int]:
+    """Grade child -> parent proof link by distinct independence_group count on birth/christening/family."""
+    sour_ids: list[str] = []
+    for ev_tag in ("BIRT", "CHR"):
+        for ev in child.find_all(ev_tag):
+            sour_ids.extend(s.value for s in ev.find_all("SOUR"))
+    sour_ids.extend(s.value for s in fam.find_all("SOUR"))
+    if not sour_ids:
+        sour_ids.extend(s.value for s in child.find_all("SOUR"))
+    groups = {indep_groups.get(sid, sid) for sid in sour_ids if sid}
+    if len(groups) >= 2:
+        return ("proved", len(groups))
+    if len(groups) == 1:
+        return ("single-source", 1)
+    return ("weak", 0)
+
+
+def check_proof_chains(doc: GedcomDocument, root_xref: str, *, max_generations: int = 10) -> dict[str, Any]:
+    """Grade child->parent edges and rank weakest links by blast radius (ancestors behind each edge)."""
+    root = _norm_xref(root_xref)
+    if root not in doc.by_xref or doc.by_xref[root].tag != "INDI":
+        raise ValueError(f"Root individual {root} not found in GEDCOM.")
+
+    indep_groups = _source_independence_groups(doc)
+    pedges = _parent_edges(doc)
+
+    # Dijkstra over strongest-route proof quality: state = (-min_rank_so_far, gen, pid, first_weak_edge)
+    best_rank: dict[str, int] = {root: 2}
+    best_first_weak: dict[str, tuple[str, str, str] | None] = {root: None}
+    best_gen: dict[str, int] = {root: 0}
+    heap: list[tuple[int, int, str, tuple[str, str, str] | None]] = [(-2, 0, root, None)]
+    edge_grades: dict[tuple[str, str], dict[str, Any]] = {}
+
+    while heap:
+        neg_rank, gen, pid, first_weak = heapq.heappop(heap)
+        cur_rank = -neg_rank
+        if cur_rank < best_rank.get(pid, -1) or gen >= max_generations:
+            continue
+        child_node = doc.by_xref[pid]
+        for parent_id, role, fam in pedges.get(pid, ()):
+            grade, n_groups = _grade_parent_edge(child_node, fam, indep_groups)
+            e_rank = PROOF_RANK[grade]
+            edge_grades[(pid, parent_id)] = {
+                "child_id": pid,
+                "child_name": _display_name(child_node),
+                "parent_id": parent_id,
+                "parent_name": _display_name(doc.by_xref[parent_id]),
+                "role": role,
+                "grade": grade,
+                "independent_groups": n_groups,
+                "generation": gen + 1,
+            }
+            next_rank = min(cur_rank, e_rank)
+            next_weak = first_weak if first_weak is not None else ((pid, parent_id, grade) if e_rank < 2 else None)
+            prev_rank = best_rank.get(parent_id, -1)
+            if next_rank > prev_rank or (next_rank == prev_rank and gen + 1 < best_gen.get(parent_id, 999)):
+                best_rank[parent_id] = next_rank
+                best_gen[parent_id] = gen + 1
+                best_first_weak[parent_id] = next_weak
+                heapq.heappush(heap, (-next_rank, gen + 1, parent_id, next_weak))
+
+    # Count blast radius (ancestors whose strongest route passes through each first_weak edge)
+    behind_map: dict[tuple[str, str], list[str]] = {}
+    for anc_id, fw in best_first_weak.items():
+        if fw is not None:
+            behind_map.setdefault((fw[0], fw[1]), []).append(anc_id)
+
+    weak_steps: list[dict[str, Any]] = []
+    for (cid, pid), anc_list in behind_map.items():
+        meta = dict(edge_grades[(cid, pid)])
+        meta["ancestors_behind"] = len(anc_list)
+        meta["blocked_ids"] = sorted(anc_list)
+        weak_steps.append(meta)
+    weak_steps.sort(key=lambda x: (-x["ancestors_behind"], x["generation"], x["child_id"]))
+
+    grade_counts = {"proved": 0, "single-source": 0, "weak": 0}
+    for meta in edge_grades.values():
+        grade_counts[meta["grade"]] += 1
+
+    return {
+        "root": root,
+        "root_name": _display_name(doc.by_xref[root]),
+        "ancestors_reached": len(best_rank) - 1,
+        "edges_checked": len(edge_grades),
+        "grade_counts": grade_counts,
+        "weak_steps": weak_steps,
+    }
+
+
+def generate_relative_questions(
+    doc: GedcomDocument,
+    root_xref: str,
+    *,
+    max_generations: int = 6,
+    reference_year: int | None = None,
+) -> str:
+    """Generate a living-safe, maternal/paternal-balanced interview question sheet from GEDCOM gaps."""
+    root = _norm_xref(root_xref)
+    if root not in doc.by_xref or doc.by_xref[root].tag != "INDI":
+        raise ValueError(f"Root individual {root} not found in GEDCOM.")
+
+    living_ids = {
+        indi.xref for indi in doc.records_by_tag("INDI") if indi.xref and is_living(indi, reference_year, doc)
+    }
+    pedges = _parent_edges(doc)
+    proof = check_proof_chains(doc, root, max_generations=max_generations)
+    weak_set = {(w["child_id"], w["parent_id"]) for w in proof["weak_steps"]}
+
+    # Collect ancestors tagged by side ("paternal", "maternal", "root")
+    queue: list[tuple[str, int, str]] = [(root, 0, "root")]
+    visited: set[str] = {root}
+    by_side: dict[str, list[str]] = {"paternal": [], "maternal": []}
+
+    while queue:
+        pid, gen, side = queue.pop(0)
+        if gen >= max_generations:
+            continue
+        for parent_id, role, _fam in pedges.get(pid, ()):
+            if parent_id in visited:
+                continue
+            visited.add(parent_id)
+            next_side = ("paternal" if role == "father" else "maternal") if gen == 0 else side
+            queue.append((parent_id, gen + 1, next_side))
+            if parent_id in living_ids:
+                continue
+            pnode = doc.by_xref[parent_id]
+            pname = _display_name(pnode)
+            b_min, _ = _event_year_bounds(pnode, "BIRT")
+            d_min, _ = _event_year_bounds(pnode, "DEAT")
+            lifespan = f"({b_min or '?'} - {d_min or '?'})"
+            birt = pnode.find_first("BIRT")
+            b_plac = birt.find_first("PLAC") if birt else None
+            p_parents = pedges.get(parent_id, [])
+            questions_for_person: list[str] = []
+            if (pid, parent_id) in weak_set:
+                questions_for_person.append(
+                    f"Do you have any document or family memory confirming that **{pname}** {lifespan} "
+                    f"was the {role} of **{_display_name(doc.by_xref[pid])}**?"
+                )
+            if len(p_parents) < 2:
+                questions_for_person.append(
+                    f"Who were the parents (including mother's maiden surname) of **{pname}** {lifespan}?"
+                )
+            if b_min is None or b_plac is None:
+                questions_for_person.append(
+                    f"Where and when exactly was **{pname}** {lifespan} born, "
+                    "and which village/parish did the family come from?"
+                )
+            if pnode.find_first("OCCU") is None and gen >= 1:
+                questions_for_person.append(f"What was **{pname}**'s occupation, workplace, or military service?")
+            for q in questions_for_person[:2]:
+                by_side[next_side if next_side in by_side else "paternal"].append(q)
+
+    lines = [f"# Family Interview Questions (for {_display_name(doc.by_xref[root])})", ""]
+    for heading, key in (("Paternal Line", "paternal"), ("Maternal Line", "maternal")):
+        if by_side[key]:
+            lines.extend([f"## {heading}", ""])
+            for idx, q in enumerate(by_side[key][:10], 1):
+                lines.append(f"{idx}. {q}")
+            lines.append("")
+
+    lines.extend(
+        [
+            "## Closing Open Questions",
+            "",
+            "1. Are there any old photo albums, letters, passports, labor books, "
+            "or documents with writing on the back?",
+            "2. Which cemeteries and family plots are grandparents and great-grandparents buried in?",
+            "3. Are there any family migration stories, surname spelling changes, "
+            "or cousins in other cities/countries we should talk to?",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _format_relationship_label(d1: int, d2: int, shared_parents_at_lca: int) -> str:
+    """Human-readable English relationship label from LCA distances (d1, d2)."""
+    lo, hi = min(d1, d2), max(d1, d2)
+    removed = hi - lo
+    half = "Half " if shared_parents_at_lca == 1 and lo >= 1 else ""
+    if lo == 0:
+        if hi == 0:
+            return "Self"
+        if hi == 1:
+            return "Parent/Child"
+        if hi == 2:
+            return "Grandparent/Grandchild"
+        if hi == 3:
+            return "Great-Grandparent"
+        return f"{hi - 2}x Great-Grandparent"
+    if lo == 1 and removed == 0:
+        return "Full Sibling" if shared_parents_at_lca >= 2 else "Half Sibling"
+    if lo == 1:
+        if removed == 1:
+            return f"{half}Aunt/Uncle"
+        if removed == 2:
+            return f"{half}Great-Aunt/Uncle"
+        return f"{half}{removed - 1}x Great-Aunt/Uncle"
+    cousin_n = lo - 1
+    ord_suffix = {1: "1st", 2: "2nd", 3: "3rd"}.get(cousin_n, f"{cousin_n}th")
+    rem_str = "" if removed == 0 else f" {removed}x Removed"
+    return f"{half}{ord_suffix} Cousin{rem_str}"
+
+
+def calculate_relationship(
+    doc: GedcomDocument,
+    id1: str,
+    id2: str,
+    *,
+    observed_cm: float | None = None,
+) -> dict[str, Any]:
+    """Compute exact DAG relationship, Wright's inbreeding F, kinship f(a,b), and Shared cM v4 check."""
+    a, b = _norm_xref(id1), _norm_xref(id2)
+    for x in (a, b):
+        if x not in doc.by_xref or doc.by_xref[x].tag != "INDI":
+            raise ValueError(f"Individual {x} not found in GEDCOM.")
+
+    pedges = _parent_edges(doc)
+    parents_map: dict[str, tuple[str | None, str | None]] = {}
+    for pid, elist in pedges.items():
+        fa = next((p for p, r, _ in elist if r == "father"), None)
+        mo = next((p for p, r, _ in elist if r == "mother"), None)
+        parents_map[pid] = (fa, mo)
+
+    # Topological rank (ancestors have smaller rank than descendants)
+    topo_cache: dict[str, int] = {}
+
+    def topo_rank(pid: str, visiting: set[str] | None = None) -> int:
+        if pid in topo_cache:
+            return topo_cache[pid]
+        vis = visiting or set()
+        if pid in vis:
+            return 0
+        vis.add(pid)
+        fa, mo = parents_map.get(pid, (None, None))
+        r = 0
+        if fa:
+            r = max(r, topo_rank(fa, vis) + 1)
+        if mo:
+            r = max(r, topo_rank(mo, vis) + 1)
+        vis.remove(pid)
+        topo_cache[pid] = r
+        return r
+
+    kin_cache: dict[tuple[str, str], Fraction] = {}
+
+    def kinship(x: str | None, y: str | None) -> Fraction:
+        if x is None or y is None:
+            return Fraction(0)
+        key = (x, y) if x <= y else (y, x)
+        if key in kin_cache:
+            return kin_cache[key]
+        if x == y:
+            fa, mo = parents_map.get(x, (None, None))
+            val = Fraction(1, 2) * (Fraction(1) + kinship(fa, mo))
+        else:
+            # Always expand the topologically younger node
+            rx, ry = topo_rank(x), topo_rank(y)
+            young, old = (x, y) if (rx > ry or (rx == ry and x > y)) else (y, x)
+            fa, mo = parents_map.get(young, (None, None))
+            val = Fraction(1, 2) * (kinship(fa, old) + kinship(mo, old))
+        kin_cache[key] = val
+        return val
+
+    def all_ancestors(start: str) -> dict[str, int]:
+        dist: dict[str, int] = {start: 0}
+        q: list[tuple[str, int]] = [(start, 0)]
+        while q:
+            cur, d = q.pop(0)
+            for p in parents_map.get(cur, (None, None)):
+                if p and (p not in dist or d + 1 < dist[p]):
+                    dist[p] = d + 1
+                    q.append((p, d + 1))
+        return dist
+
+    anc_a = all_ancestors(a)
+    anc_b = all_ancestors(b)
+    common = set(anc_a) & set(anc_b)
+
+    # Filter to Lowest Common Ancestors (LCAs whose children are not also common ancestors)
+    lcas = []
+    for c in sorted(common):
+        # Check if any descendant of c is in common with smaller total distance
+        fa_children_in_common = False
+        for other in common:
+            if other == c:
+                continue
+            if c in parents_map.get(other, (None, None)):
+                fa_children_in_common = True
+                break
+        if not fa_children_in_common:
+            lcas.append((anc_a[c] + anc_b[c], anc_a[c], anc_b[c], c))
+    lcas.sort()
+
+    # Group paired LCA couples at the same (d1, d2)
+    primary_label = "Unrelated (no common ancestor in GEDCOM)"
+    if lcas:
+        _, d1, d2, first_lca = lcas[0]
+        same_dist_lcas = [c for _, x1, x2, c in lcas if (x1, x2) == (d1, d2)]
+        primary_label = _format_relationship_label(d1, d2, len(same_dist_lcas))
+
+    f_ab = kinship(a, b)
+    fa_a, mo_a = parents_map.get(a, (None, None))
+    fa_b, mo_b = parents_map.get(b, (None, None))
+    inbreeding_a = kinship(fa_a, mo_a)
+    inbreeding_b = kinship(fa_b, mo_b)
+    expected_cm = round(float(2 * f_ab) * 3485.0, 1)
+
+    cm_range = SHARED_CM_V4.get(primary_label)
+    dna_assessment: dict[str, Any] | None = None
+    if observed_cm is not None:
+        if cm_range:
+            avg_cm, low_cm, high_cm = cm_range
+            status = "consistent" if low_cm <= observed_cm <= high_cm else "outlier"
+            dna_assessment = {
+                "observed_cm": observed_cm,
+                "expected_range_v4": [low_cm, high_cm],
+                "expected_avg_v4": avg_cm,
+                "status": status,
+                "note": (
+                    "Within Shared cM Project v4 99% range."
+                    if status == "consistent"
+                    else "Outside Shared cM v4 range; check for half-relationship, pedigree collapse, endogamy, or NPE."
+                ),
+            }
+        else:
+            dna_assessment = {
+                "observed_cm": observed_cm,
+                "expected_from_kinship_cm": expected_cm,
+                "status": "estimated",
+            }
+
+    return {
+        "person_a": {"id": a, "name": _display_name(doc.by_xref[a]), "inbreeding_F": str(inbreeding_a)},
+        "person_b": {"id": b, "name": _display_name(doc.by_xref[b]), "inbreeding_F": str(inbreeding_b)},
+        "relationship": primary_label,
+        "kinship_coefficient": str(f_ab),
+        "expected_shared_cm": expected_cm,
+        "lcas": [{"id": c, "name": _display_name(doc.by_xref[c]), "dist_a": x1, "dist_b": x2} for _, x1, x2, c in lcas],
+        "dna_assessment": dna_assessment,
+    }
+
+
+def patch_gedcom_lossless(
+    gedcom_path: Path,
+    *,
+    person_xref: str,
+    tag: str,
+    value: str,
+    subtag: str | None = None,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Lossless byte-preserving GEDCOM patcher with unified diff preview and two-tier backups."""
+    target = _norm_xref(person_xref)
+    original_text = gedcom_path.read_text(encoding="utf-8")
+    lines = original_text.splitlines(keepends=True)
+    newline = "\r\n" if "\r\n" in original_text else "\n"
+
+    # Locate the target 0 @IX@ INDI record block verbatim
+    start_idx = next((i for i, ln in enumerate(lines) if ln.startswith(f"0 {target} ")), None)
+    if start_idx is None:
+        raise ValueError(f"Record {target} not found in {gedcom_path}")
+    end_idx = next((i for i in range(start_idx + 1, len(lines)) if lines[i].startswith("0 ")), len(lines))
+
+    updated_lines = list(lines)
+    clean_val = re.sub(r"\s+", " ", value).strip()
+    tag_up = tag.upper()
+
+    if subtag:
+        sub_up = subtag.upper()
+        ev_idx = next(
+            (i for i in range(start_idx + 1, end_idx) if updated_lines[i].strip() in (f"1 {tag_up}", f"1 {tag_up} Y")),
+            None,
+        )
+        if ev_idx is not None:
+            if updated_lines[ev_idx].strip() == f"1 {tag_up} Y":
+                updated_lines[ev_idx] = f"1 {tag_up}{newline}"
+            ev_end = next(
+                (i for i in range(ev_idx + 1, end_idx) if updated_lines[i].startswith("1 ")),
+                end_idx,
+            )
+            sub_idx = next(
+                (i for i in range(ev_idx + 1, ev_end) if updated_lines[i].startswith(f"2 {sub_up} ")),
+                None,
+            )
+            if sub_idx is not None:
+                updated_lines[sub_idx] = f"2 {sub_up} {clean_val}{newline}"
+            else:
+                updated_lines.insert(ev_end, f"2 {sub_up} {clean_val}{newline}")
+        else:
+            updated_lines.insert(end_idx, f"1 {tag_up}{newline}")
+            updated_lines.insert(end_idx + 1, f"2 {sub_up} {clean_val}{newline}")
+    else:
+        updated_lines.insert(end_idx, f"1 {tag_up} {clean_val}{newline}")
+
+    new_text = "".join(updated_lines)
+    # Validate syntax before ever writing
+    parse_gedcom(new_text)
+
+    diff_text = "".join(
+        difflib.unified_diff(
+            original_text.splitlines(keepends=True),
+            new_text.splitlines(keepends=True),
+            fromfile=f"a/{gedcom_path.name}",
+            tofile=f"b/{gedcom_path.name}",
+            n=2,
+        )
+    )
+    backups: list[str] = []
+    if apply and new_text != original_text:
+        imm_backup = gedcom_path.with_name(f"{gedcom_path.stem}.before-patch{gedcom_path.suffix}")
+        if not imm_backup.exists():
+            imm_backup.write_text(original_text, encoding="utf-8")
+            backups.append(str(imm_backup))
+        rolling_bak = gedcom_path.with_suffix(gedcom_path.suffix + ".bak")
+        rolling_bak.write_text(original_text, encoding="utf-8")
+        backups.append(str(rolling_bak))
+        fd, tmp_name = tempfile.mkstemp(dir=str(gedcom_path.parent), prefix=f".{gedcom_path.name}.", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(new_text)
+            os.replace(tmp_path, gedcom_path)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+
+    return {"applied": bool(apply and new_text != original_text), "diff": diff_text, "backups": backups}
+
+
+# --- Multi-Calendar Utilities (Hebrew, French Republican, Church Slavonic Numerals) ---
+
+_FRENCH_MONTHS = (
+    "Vendemiaire",
+    "Brumaire",
+    "Frimaire",
+    "Nivose",
+    "Pluviose",
+    "Ventose",
+    "Germinal",
+    "Floreal",
+    "Prairial",
+    "Messidor",
+    "Thermidor",
+    "Fructidor",
+    "Sansculottides",
+)
+_FRENCH_EPOCH = date(1792, 9, 22)
+
+_HEBREW_GEMATRIA: dict[str, int] = {
+    "א": 1,
+    "ב": 2,
+    "ג": 3,
+    "ד": 4,
+    "ה": 5,
+    "ו": 6,
+    "ז": 7,
+    "ח": 8,
+    "ט": 9,
+    "י": 10,
+    "כ": 20,
+    "ך": 20,
+    "ל": 30,
+    "מ": 40,
+    "ם": 40,
+    "נ": 50,
+    "ן": 50,
+    "ס": 60,
+    "ע": 70,
+    "פ": 80,
+    "ף": 80,
+    "צ": 90,
+    "ץ": 90,
+    "ק": 100,
+    "ר": 200,
+    "ש": 300,
+    "ת": 400,
+}
+
+_CYRILLIC_NUMERALS: dict[str, int] = {
+    "а": 1,
+    "в": 2,
+    "г": 3,
+    "д": 4,
+    "е": 5,
+    "є": 5,
+    "ѕ": 6,
+    "з": 7,
+    "и": 8,
+    "ѳ": 9,
+    "і": 10,
+    "ї": 10,
+    "к": 20,
+    "л": 30,
+    "м": 40,
+    "н": 50,
+    "ѯ": 60,
+    "о": 70,
+    "п": 80,
+    "ч": 90,
+    "р": 100,
+    "с": 200,
+    "т": 300,
+    "у": 400,
+    "ѵ": 400,
+    "ф": 500,
+    "х": 600,
+    "ѱ": 700,
+    "ѡ": 800,
+    "ц": 900,
+}
+
+
+def gregorian_to_french_republican(iso_date: str) -> dict[str, Any]:
+    """Convert Gregorian YYYY-MM-DD (1792-09-22..1805-12-31) to French Republican calendar (approximate Romme rule)."""
+    dt = date.fromisoformat(iso_date)
+    if dt < _FRENCH_EPOCH:
+        raise ValueError("French Republican calendar began on 1792-09-22 (1 Vendemiaire Year I).")
+    # Exact historical equinox-start years for Years I-XIV (1792-1805)
+    year_starts = [
+        date(1792, 9, 22),
+        date(1793, 9, 22),
+        date(1794, 9, 22),
+        date(1795, 9, 23),
+        date(1796, 9, 22),
+        date(1797, 9, 22),
+        date(1798, 9, 22),
+        date(1799, 9, 23),
+        date(1800, 9, 23),
+        date(1801, 9, 23),
+        date(1802, 9, 23),
+        date(1803, 9, 24),
+        date(1804, 9, 23),
+        date(1805, 9, 23),
+        date(1806, 9, 23),
+    ]
+    rep_year = 0
+    for idx in range(len(year_starts) - 1):
+        if year_starts[idx] <= dt < year_starts[idx + 1]:
+            rep_year = idx + 1
+            day_of_year = (dt - year_starts[idx]).days
+            break
+    else:
+        raise ValueError("Date outside official French Republican calendar span (1792-09-22 to 1806-09-22).")
+    month_idx = min(day_of_year // 30, 12)
+    day_num = (day_of_year % 30) + 1 if month_idx < 12 else (day_of_year - 360) + 1
+    return {
+        "input_date": iso_date,
+        "calendar": "french-republican",
+        "year": rep_year,
+        "month": _FRENCH_MONTHS[month_idx],
+        "day": day_num,
+        "formatted": f"{day_num} {_FRENCH_MONTHS[month_idx]} An {rep_year}",
+    }
+
+
+def decode_hebrew_gematria_year(text: str, *, minor_era: bool = True) -> dict[str, Any]:
+    """Decode a Hebrew gravestone gematria year (e.g. תרפ״ג -> 5683 -> ~1922/1923 CE)."""
+    cleaned = re.sub(r'["״׳\'\s-]', "", text)
+    total = sum(_HEBREW_GEMATRIA.get(ch, 0) for ch in cleaned)
+    if total == 0:
+        raise ValueError(f"No Hebrew numeral letters found in {text!r}")
+    hebrew_year = total + 5000 if (minor_era and total < 1000) else total
+    ce_end = hebrew_year - 3760
+    return {
+        "input": text,
+        "hebrew_year": hebrew_year,
+        "gregorian_span": f"{ce_end - 1}/{ce_end}",
+        "note": "Hebrew year starts in Tishrei (Sep/Oct); exact day/month requires full Hebrew date.",
+    }
+
+
+def decode_cyrillic_numeral(text: str, *, byzantine_era: bool = True) -> dict[str, Any]:
+    """Decode Church Slavonic Cyrillic numeral (e.g. ҂зрчз -> 7197 AM -> 1688/1689 CE)."""
+    s = text.strip().lower()
+    total = 0
+    i = 0
+    while i < len(s):
+        if s[i] == "҂" and i + 1 < len(s) and s[i + 1] in _CYRILLIC_NUMERALS:
+            total += _CYRILLIC_NUMERALS[s[i + 1]] * 1000
+            i += 2
+        elif s[i] in _CYRILLIC_NUMERALS:
+            total += _CYRILLIC_NUMERALS[s[i]]
+            i += 1
+        else:
+            i += 1
+    if total == 0:
+        raise ValueError(f"No Church Slavonic numeral characters decoded from {text!r}")
+    out: dict[str, Any] = {"input": text, "numeric_value": total}
+    if byzantine_era and total >= 5509:
+        out["ce_jan_aug"] = total - 5508
+        out["ce_sep_dec"] = total - 5509
+        out["gregorian_span"] = f"{total - 5509}/{total - 5508}"
+    return out
