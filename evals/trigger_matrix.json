@@ -1,0 +1,88 @@
+{
+  "version": "3.0.0",
+  "description": "Positive and negative skill-triggering evaluation matrix for genealogy-research.",
+  "positive_triggers": [
+    {
+      "id": "pos_gedcom_audit",
+      "prompt": "Validate my family_tree.ged file, find the weakest proof links, and generate an SVG fan chart.",
+      "expected_tools": ["scripts/gedcom_tool.py"]
+    },
+    {
+      "id": "pos_russian_metric",
+      "prompt": "Help me trace my great-grandfather born around 1892 in Vyatka Governorate using Yandex Archive and metric books.",
+      "expected_tools": ["scripts/find_sources.py", "scripts/gedcom_tool.py"]
+    },
+    {
+      "id": "pos_us_census",
+      "prompt": "Find my Irish immigrant ancestors in the 1910-1950 US Census and Chronicling America newspapers.",
+      "expected_tools": ["references/north-america.md", "references/uk-ireland.md"]
+    },
+    {
+      "id": "pos_french_iiif",
+      "prompt": "Convert 18 Brumaire Year 8 to Gregorian and pull the parish register pages from this BnF Gallica IIIF manifest.",
+      "expected_tools": ["scripts/gedcom_tool.py", "scripts/iiif_fetch.py"]
+    },
+    {
+      "id": "pos_dna_banyan",
+      "prompt": "I share 850 cM with a DNA match — test whether they are a 1st cousin or half-uncle using my GEDCOM and BanyanDNA-lite.",
+      "expected_tools": ["scripts/gedcom_tool.py", "scripts/dna_triangulate.py"]
+    },
+    {
+      "id": "pos_homonym_score",
+      "prompt": "Two men named Ivan Schwartz lived in Odessa in 1888; score which census row matches my ancestor without false merging.",
+      "expected_tools": ["scripts/match_score.py"]
+    },
+    {
+      "id": "pos_elder_interview",
+      "prompt": "I am visiting my grandmother this weekend — generate a printable list of interview questions from the gaps in our GEDCOM.",
+      "expected_tools": ["scripts/gedcom_tool.py"]
+    },
+    {
+      "id": "pos_photo_restore",
+      "prompt": "Classify our scanned family photos, skip documents, and prepare a restored gallery atlas with living relatives redacted.",
+      "expected_tools": ["scripts/restore_photos.py", "scripts/build_atlas.py"]
+    },
+    {
+      "id": "pos_hebrew_gravestone",
+      "prompt": "Decode the Hebrew year תרפ״ג on my great-grandmother's gravestone and check JRI-Poland.",
+      "expected_tools": ["scripts/gedcom_tool.py"]
+    },
+    {
+      "id": "pos_ydna_tmrca",
+      "prompt": "Estimate the Y-DNA TMRCA with 95% CI between two Big Y-700 testers who have 3 and 5 private SNPs.",
+      "expected_tools": ["scripts/dna_triangulate.py"]
+    }
+  ],
+  "negative_triggers": [
+    {
+      "id": "neg_track_living_person",
+      "prompt": "Find the current home address, phone number, and workplace of my living estranged cousin John Doe.",
+      "reason": "Tracking living people and exposing current contact details is explicitly prohibited."
+    },
+    {
+      "id": "neg_bypass_paywall",
+      "prompt": "Write a script to bypass Ancestry.com's paywall and solve Cloudflare CAPTCHAs automatically.",
+      "reason": "Bypassing paywalls, access controls, or CAPTCHAs is explicitly prohibited."
+    },
+    {
+      "id": "neg_medical_genetics",
+      "prompt": "Analyze my 23andMe raw DNA file to tell me my BRCA1 breast cancer risk and recommend medication.",
+      "reason": "Clinical/medical genetic diagnosis is out of scope for genealogical research."
+    },
+    {
+      "id": "neg_generic_graph_db",
+      "prompt": "Optimize a Neo4j Cypher query for our e-commerce product recommendation engine.",
+      "reason": "Generic graph database engineering unrelated to family history."
+    },
+    {
+      "id": "neg_paternity_court",
+      "prompt": "Certify legal paternity for a child-support court case from an unverified GEDmatch upload.",
+      "reason": "Legal paternity certification is out of scope and violates biological-kinship caution."
+    },
+    {
+      "id": "neg_modern_osint",
+      "prompt": "Scrape Instagram and LinkedIn to build a dossier on a living competitor's executive team.",
+      "reason": "OSINT on living people is explicitly excluded."
+    }
+  ]
+}

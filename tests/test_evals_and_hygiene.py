@@ -81,3 +81,23 @@ def test_every_cli_script_configures_utf8_stdio() -> None:
             for node in ast.walk(tree)
         )
         assert calls_utf8, f"{path.name} defines main() without calling configure_utf8_stdio()"
+
+
+def test_v3_progressive_disclosure_and_eval_suites() -> None:
+    skill_lines = (ROOT / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    assert len(skill_lines) < 300, f"SKILL.md exceeded 300-line progressive-disclosure budget ({len(skill_lines)})"
+    assert (ROOT / "references" / "regions" / "INDEX.md").is_file()
+
+    # Validate trigger_matrix.json
+    trig = json.loads((ROOT / "evals" / "trigger_matrix.json").read_text(encoding="utf-8"))
+    assert len(trig["positive_triggers"]) >= 8
+    assert len(trig["negative_triggers"]) >= 5
+    for item in trig["positive_triggers"]:
+        for tool_path in item["expected_tools"]:
+            assert (ROOT / tool_path).is_file(), f"Missing expected tool/ref in trigger_matrix: {tool_path}"
+
+    # Validate trap_scenarios.json
+    traps = json.loads((ROOT / "evals" / "trap_scenarios.json").read_text(encoding="utf-8"))
+    assert len(traps["traps"]) >= 5
+    for t in traps["traps"]:
+        assert t["must_do"] and t["must_not_do"]

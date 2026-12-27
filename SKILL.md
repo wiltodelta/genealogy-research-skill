@@ -5,7 +5,7 @@ license: MIT
 compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "2.3.0"
+  version: "3.0.0"
   language: "en"
   reply_language: "user"
   region: "Global (North America, UK/Ireland, Western/Northern/Eastern Europe, ex-USSR/Russian Empire, Latin America, Middle East, Asia, Africa, diaspora)"
@@ -57,6 +57,14 @@ Read `references/anti-trap-verification.md` whenever interpreting a negative sea
 6. **Preserve calendar style.** Keep Old Style (Julian) and New Style (Gregorian) dates explicit; distinguish birth date from baptism date (especially across month or year boundaries).
 7. **Evidence grading without fake percentages.** Grade claims with explainable statuses: `hypothesis`, `single-source`, `corroborated`, `strongly-corroborated`, `contradicted`, `unresolved`.
 
+## 5-Minute Zero-Friction Onboarding (4 Entry Paths)
+
+Start from whatever the user already has — deliver a concrete result in the first turn:
+1. **Have a `.ged` file?** Run `scripts/gedcom_tool.py validate`, `check --root @I1@` (weakest links by blast radius), and `fan --root @I1@ --overlay gaps` (SVG fan chart).
+2. **Starting from names & family stories?** Build a starter GEDCOM 5.5.1, route via `references/regions/INDEX.md`, and generate a living-safe elder interview sheet (`gedcom_tool.py questions`).
+3. **Have a scanned document or old photo?** For handwriting, apply the 2-pass diplomatic VLM prompt (`references/paleography-and-scans.md`); for portraits, classify with `scripts/restore_photos.py inventory` (blocking documents).
+4. **Have DNA matches or raw kits?** Run `scripts/dna_triangulate.py` (`icw` / `leiden-icw` / `banyan` / `xdna-filter` / `ydna-tmrca` / `visual-phase`) and cross-check shared cM with `gedcom_tool.py rel --cm`.
+
 ## End-to-end workflow (iterative research sprint loop)
 
 Genealogy research is inherently multi-sprint: each verified document uncovers new leads (parents, maiden surnames, godparents, home parishes, regiments, resettlement origin, or DNA clusters). Run steps 2–6 as an **iterative sprint loop** until you reach the online data frontier rather than stopping after a single pass:
@@ -66,6 +74,11 @@ Genealogy research is inherently multi-sprint: each verified document uncovers n
   2. Remaining online leads are gated (`geo-blocked`, `CAPTCHA`, `login/registration`, or `paid pass`) -> present a prepared batch queue with verified call numbers so the user can unlock them together with the agent, then resume the loop.
   3. Remaining leads require offline actions (ZAGS / archive inquiries, relative interviews, new DNA tests).
   4. User-specified time/scope budget is reached -> checkpoint GEDCOM, `research_log.json`, and the remaining lead queue for clean resumption in the next session.
+
+- **Closing every session (3-Bucket Finish UX):**
+  1. **Confirmed & Cited:** New facts added to GEDCOM with primary citations and updated proof grades.
+  2. **Open Leads & Review Cards:** Weakest links ranked by blast radius (`gedcom_tool.py check`) + any Human Review Cards (`references/review-cards.md`) for homonyms, `[?]` paleography, or gated portals.
+  3. **Questions for Living Relatives:** Ready-to-ask questions from `gedcom_tool.py questions` to unlock the next breakthrough.
 
 ### 1. Intake and canonical workspace
 - Start from a single canonical `.ged` (UTF-8 GEDCOM 5.5.1) and a `media/` folder indexed by `media-manifest.json` (SHA-256 and MD5 checksums).
@@ -132,6 +145,9 @@ Genealogy research is inherently multi-sprint: each verified document uncovers n
 Load only the references relevant to the active task:
 
 - **Core methodology & architecture:**
+  - `references/regions/INDEX.md` — two-level global routing hub mapping every world region, naming system, calendar, and top free archives to its deep-dive guide.
+  - `references/blind-record-check.md` — 5-step Blind Record Check gate (≥2 independent facts + `match_score.py rank` ABE guard + `rejected-match` logging).
+  - `references/review-cards.md` — concise Human Review Card templates for ambiguous homonyms, `[?]` paleography readings, DNA hypothesis forks, and photo QA.
   - `references/anti-trap-verification.md` — role-coverage checks, full revision returns + end-of-village transfers, independence groups, primary scan priority, homonym purging, calendar traps.
   - `references/methodology-gps-fan.md` — BCG Genealogical Proof Standard (GPS), FAN Club method (Friends, Associates, Neighbors), and FamilySearch Full-Text Search (AI-HTR across unindexed wills, deeds, and court records).
   - `references/oral-history-interviews.md` — structured elder interview question bank, audio/voice-note intake, `oral-testimony` grading, and archival corroboration workflow.

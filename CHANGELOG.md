@@ -2,6 +2,18 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [3.0.0] - 2026-12-27
+
+### Added — Progressive-Disclosure Architecture, Blind Record Check & Eval Suite
+- **Progressive-Disclosure `SKILL.md` (<200 lines) & 5-Minute Onboarding:**
+  - Added **4-Path 5-Minute Zero-Friction Onboarding** (GEDCOM, names/stories, scans/photos, or DNA exports) and **3-Bucket Closing UX** (Confirmed & Cited, Open Leads & Review Cards, Questions for Living Relatives).
+  - Added two-level global routing hub [`references/regions/INDEX.md`](references/regions/INDEX.md) mapping every world region, naming system, calendar, and top free archive to its deep-dive guide.
+- **Blind Record Check & Human Review Cards:**
+  - Added [`references/blind-record-check.md`](references/blind-record-check.md) (5-step independent verification gate combining ≥2 non-trivial facts, `match_score.py rank` ABE guard, and `research-log` rejected-match discipline).
+  - Added [`references/review-cards.md`](references/review-cards.md) (structured decision cards for homonyms, `[?]` paleography, DNA forks, and photo restoration QA).
+- **Expanded CI Eval Suite (`evals/` + `tests/test_evals_and_hygiene.py`):**
+  - Added `evals/trigger_matrix.json` (10 global positive triggers + 6 out-of-scope negative triggers) and `evals/trap_scenarios.json` (circular `independence_group`, living-person redaction, homonym merge, VLM blind self-correction, and archival-document restoration traps), enforced automatically in pytest CI.
+
 ## [2.3.0] - 2026-12-27
 
 ### Added — Next-Gen DNA Math, SVG Fan Chart & Full GEDCOM 7.0
