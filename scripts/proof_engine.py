@@ -690,3 +690,135 @@ def decode_cyrillic_numeral(text: str, *, byzantine_era: bool = True) -> dict[st
         out["ce_sep_dec"] = total - 5509
         out["gregorian_span"] = f"{total - 5509}/{total - 5508}"
     return out
+
+
+# --- Self-Contained SVG Ancestor Fan Chart (with gaps / xdna / collapse overlays) ---
+
+
+def render_fan_chart_svg(
+    doc: GedcomDocument,
+    root_xref: str,
+    *,
+    generations: int = 5,
+    overlay: str = "gaps",
+) -> str:
+    """Render a self-contained print-ready radial SVG ancestor fan chart.
+
+    Overlays:
+      - "gaps": solid emerald = proved, amber = single-source, crimson = weak, dashed slate = missing
+      - "xdna": highlights Fibonacci X-DNA eligible ancestors (blocks M -> M)
+      - "collapse": highlights pedigree-collapse duplicate ancestors in violet
+    """
+    import html
+    import math
+
+    root = _norm_xref(root_xref)
+    if root not in doc.by_xref or doc.by_xref[root].tag != "INDI":
+        raise ValueError(f"Root individual {root} not found in GEDCOM.")
+    gens = max(2, min(generations, 6))
+    pedges = _parent_edges(doc)
+    indep = _source_independence_groups(doc)
+
+    # Map Ahnentafel number -> (xref, proof_grade_from_child, xdna_eligible)
+    slots: dict[int, tuple[str, str, bool]] = {1: (root, "proved", True)}
+    xref_counts: dict[str, int] = {root: 1}
+    root_sex_node = doc.by_xref[root].find_first("SEX")
+    root_sex = (root_sex_node.value if root_sex_node and root_sex_node.value else "U").upper()[:1]
+    slot_sex: dict[int, str] = {1: root_sex}
+
+    for ahn in range(1, 2 ** (gens - 1)):
+        if ahn not in slots:
+            continue
+        cid, _grade, c_xdna = slots[ahn]
+        c_node = doc.by_xref[cid]
+        c_sex = slot_sex.get(ahn, "U")
+        for pid, role, fam in pedges.get(cid, ()):
+            child_ahn = ahn * 2 if role == "father" else ahn * 2 + 1
+            if child_ahn in slots:
+                continue
+            grade, _ = _grade_parent_edge(c_node, fam, indep)
+            p_xdna = c_xdna and (role == "mother" or c_sex != "M")
+            slots[child_ahn] = (pid, grade, p_xdna)
+            xref_counts[pid] = xref_counts.get(pid, 0) + 1
+            p_sex_node = doc.by_xref[pid].find_first("SEX")
+            slot_sex[child_ahn] = p_sex_node.value.upper()[:1] if p_sex_node and p_sex_node.value else "U"
+
+    cx, cy = 480.0, 480.0
+    r_inner = 64.0
+    ring_w = 72.0
+    svg_parts: list[str] = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" '
+        'font-family="system-ui,-apple-system,sans-serif">',
+        '<rect width="960" height="600" fill="#0f172a"/>',
+        f'<text x="480" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="600">'
+        f"Ancestor Fan Chart ({html.escape(_display_name(doc.by_xref[root]))} - overlay: {html.escape(overlay)})"
+        "</text>",
+    ]
+
+    def _fill_and_stroke(ahn: int) -> tuple[str, str, str]:
+        if ahn not in slots:
+            return ("#1e293b", "#475569", "4,3")
+        pid, grade, xdna_ok = slots[ahn]
+        if overlay == "xdna":
+            return ("#0d9488", "#99f6e4", "") if xdna_ok else ("#1e293b", "#475569", "3,3")
+        if overlay == "collapse":
+            return ("#7c3aed", "#ddd6fe", "") if xref_counts.get(pid, 0) > 1 else ("#1e3a5f", "#93c5fd", "")
+        # Default "gaps" overlay
+        if grade == "proved":
+            return ("#065f46", "#34d399", "")
+        if grade == "single-source":
+            return ("#92400e", "#fbbf24", "5,3")
+        return ("#7f1d1d", "#f87171", "3,3")
+
+    # Root semicircle
+    svg_parts.append(
+        f'<path d="M {cx - r_inner:.1f} {cy:.1f} A {r_inner:.1f} {r_inner:.1f} 0 0 1 {cx + r_inner:.1f} {cy:.1f} Z" '
+        f'fill="#1d4ed8" stroke="#bfdbfe" stroke-width="1.5"/>'
+    )
+    svg_parts.append(
+        f'<text x="{cx:.1f}" y="{cy - 18:.1f}" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="600">'
+        f"{html.escape(_display_name(doc.by_xref[root])[:20])}</text>"
+    )
+
+    # Outer generation rings (180-degree fan from pi to 0)
+    for g in range(1, gens):
+        count = 2**g
+        r0 = r_inner + (g - 1) * ring_w
+        r1 = r0 + ring_w
+        step = math.pi / count
+        for idx in range(count):
+            ahn = count + idx
+            a0 = math.pi + idx * step
+            a1 = a0 + step
+            x0o, y0o = cx + r1 * math.cos(a0), cy + r1 * math.sin(a0)
+            x1o, y1o = cx + r1 * math.cos(a1), cy + r1 * math.sin(a1)
+            x1i, y1i = cx + r0 * math.cos(a1), cy + r0 * math.sin(a1)
+            x0i, y0i = cx + r0 * math.cos(a0), cy + r0 * math.sin(a0)
+            fill, stroke, dash = _fill_and_stroke(ahn)
+            dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
+            d_path = (
+                f"M {x0o:.1f} {y0o:.1f} A {r1:.1f} {r1:.1f} 0 0 1 {x1o:.1f} {y1o:.1f} "
+                f"L {x1i:.1f} {y1i:.1f} A {r0:.1f} {r0:.1f} 0 0 0 {x0i:.1f} {y0i:.1f} Z"
+            )
+            svg_parts.append(f'<path d="{d_path}" fill="{fill}" stroke="{stroke}" stroke-width="1.2"{dash_attr}/>')
+            if ahn in slots:
+                pid = slots[ahn][0]
+                label = _display_name(doc.by_xref[pid])[: (18 if g <= 3 else 11)]
+                mid_a = 0.5 * (a0 + a1)
+                rm = 0.5 * (r0 + r1)
+                tx, ty = cx + rm * math.cos(mid_a), cy + rm * math.sin(mid_a)
+                deg = math.degrees(mid_a) + 90.0
+                font_sz = 10 if g <= 2 else (8.5 if g == 3 else 7)
+                svg_parts.append(
+                    f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="middle" dominant-baseline="middle" '
+                    f'fill="#f8fafc" font-size="{font_sz}" transform="rotate({deg:.1f} {tx:.1f} {ty:.1f})">'
+                    f"{html.escape(label)}</text>"
+                )
+
+    svg_parts.append(
+        '<text x="480" y="545" text-anchor="middle" fill="#94a3b8" font-size="11">'
+        "Legend (gaps): Solid Emerald = Proved (2+ independent sources) | Dashed Amber = Single-source | "
+        "Dashed Red = Weak | Dashed Slate = Missing</text>"
+    )
+    svg_parts.append("</svg>\n")
+    return "\n".join(svg_parts)

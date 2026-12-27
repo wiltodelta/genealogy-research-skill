@@ -273,9 +273,7 @@ def _expand_inputs(inputs: list[Path]) -> list[Path]:
     for item in inputs:
         if item.is_dir():
             dir_files = [p for p in sorted(item.rglob("*")) if p.is_file() and p.suffix.lower() in SUPPORTED_SUFFIXES]
-            non_combined = [
-                p for p in dir_files if p.name != "transcript.txt" and not p.name.startswith("_combined")
-            ]
+            non_combined = [p for p in dir_files if p.name != "transcript.txt" and not p.name.startswith("_combined")]
             files.extend(non_combined if non_combined else dir_files)
         elif item.is_file():
             files.append(item)

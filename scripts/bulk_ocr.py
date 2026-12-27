@@ -253,8 +253,17 @@ def _render_pdf_page_to_png(pdf_path: Path, page_index_zero: int, target_png: Pa
         page_one = str(page_index_zero + 1)
         prefix = target_png.with_suffix("")
         cmd = [
-            "pdftoppm", "-png", "-r", str(dpi), "-f", page_one, "-l", page_one,
-            "-singlefile", str(pdf_path), str(prefix),
+            "pdftoppm",
+            "-png",
+            "-r",
+            str(dpi),
+            "-f",
+            page_one,
+            "-l",
+            page_one,
+            "-singlefile",
+            str(pdf_path),
+            str(prefix),
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode == 0 and target_png.is_file():
@@ -279,13 +288,13 @@ def process_pdf(
     if text_pages is None:
         raise RuntimeError("Reading PDFs requires PyMuPDF (`pymupdf`), `pypdf`, or `pdftotext` on PATH")
 
-    chosen = "command" if (backend == "auto" and cmd_template) else (
-        detect_available_backends()[0] if backend == "auto" else backend
+    chosen = (
+        "command"
+        if (backend == "auto" and cmd_template)
+        else (detect_available_backends()[0] if backend == "auto" else backend)
     )
     total = len(text_pages)
-    pending_indices = [
-        i for i in range(total) if force or not (out_dir / f"page_{i + 1:04d}.txt").is_file()
-    ]
+    pending_indices = [i for i in range(total) if force or not (out_dir / f"page_{i + 1:04d}.txt").is_file()]
     if dry_run:
         return {
             "backend": chosen,

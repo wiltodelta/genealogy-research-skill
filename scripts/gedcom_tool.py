@@ -1029,10 +1029,26 @@ def export_gramps_xml(doc: GedcomDocument) -> str:
 
 
 def export_gedcom7(doc: GedcomDocument) -> str:
-    """Export parsed GEDCOM 5.5.1 document into experimental normalized GEDCOM 7.0 text.
+    """Export parsed GEDCOM 5.5.1 document into normalized GEDCOM 7.0 text.
 
-    Merges CONC lines onto their immediately preceding parent or CONT line in order.
+    Supports:
+    - Merging CONC lines onto preceding parent/CONT line.
+    - SCHMA header declaration for custom extension tags.
+    - EXID external identifiers (with TYPE URI) and MEDI media-type preservation.
+    - Event-only NO assertions (converting invalid `NO CHIL` to `1 NCHI 0` per GEDCOM 7.0 spec).
+    - Explicit PEDI normalization (`adopted`, `foster`, `birth`, `sealing`) on FAMC links.
     """
+    ext_tags: set[str] = set()
+
+    def _collect_ext(node: GedcomNode) -> None:
+        if node.tag.startswith("_"):
+            ext_tags.add(node.tag)
+        for ch in node.children:
+            _collect_ext(ch)
+
+    for rec in doc.records:
+        _collect_ext(rec)
+
     lines: list[str] = [
         "0 HEAD",
         "1 GEDC",
@@ -1040,16 +1056,29 @@ def export_gedcom7(doc: GedcomDocument) -> str:
         "1 SOUR genealogy-research-skill",
         f"2 VERS {__version__}",
     ]
+    if ext_tags:
+        lines.append("1 SCHMA")
+        for et in sorted(ext_tags):
+            lines.append(f"2 TAG {et} https://github.com/wiltodelta/genealogy-research-skill/gedcom7/{et.lstrip('_')}")
+
+    _pedi_map = {"ADOPTED": "ADOPTED", "ADOP": "ADOPTED", "FOSTER": "FOSTER", "FOST": "FOSTER", "BIRTH": "BIRTH"}
 
     def emit(node: GedcomNode) -> None:
         if node.tag in {"HEAD", "TRLR", "CHAR", "CONC", "CONT"}:
+            return
+        # GEDCOM 7.0 forbids `NO CHIL` (NO applies only to events); emit `1 NCHI 0` instead
+        if node.tag == "NO" and node.value.strip().upper() == "CHIL":
+            lines.append(f"{node.level} NCHI 0")
             return
         parts = [str(node.level)]
         if node.xref:
             parts.append(node.xref)
         parts.append(node.tag)
-        if node.value:
-            parts.append(node.value)
+        val = node.value
+        if node.tag == "PEDI" and val:
+            val = _pedi_map.get(val.strip().upper(), val.strip().upper())
+        if val:
+            parts.append(val)
         lines.append(" ".join(parts))
 
         for child in node.children:
@@ -1626,6 +1655,17 @@ def main(argv: list[str] | None = None) -> int:
     p_pat.add_argument("--value", required=True, help="Value to set")
     p_pat.add_argument("--apply", action="store_true", help="Write patched file (default is dry-run diff preview)")
 
+    p_fan = sub.add_parser(
+        "fan", help="Render a self-contained SVG Ancestor Fan Chart with proof/X-DNA/collapse overlays"
+    )
+    p_fan.add_argument("gedcom", type=Path)
+    p_fan.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
+    p_fan.add_argument("--generations", type=int, default=5)
+    p_fan.add_argument("--overlay", choices=["gaps", "xdna", "collapse"], default="gaps")
+    p_fan.add_argument("--out", type=Path, default=None)
+    p_fan.add_argument("--force", action="store_true")
+    p_fan.add_argument("--dry-run", action="store_true")
+
     p_rlog = sub.add_parser("research-log", help="Record or list archival searches, negative checks, and gated leads")
     p_rlog.add_argument("log_file", type=Path)
     p_rlog.add_argument("--list", action="store_true", dest="list_entries", help="List existing entries from log_file")
@@ -1829,6 +1869,20 @@ def main(argv: list[str] | None = None) -> int:
                 apply=args.apply,
             )
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+            return 0
+
+        if args.command == "fan":
+            from scripts.proof_engine import render_fan_chart_svg
+
+            doc = parse_gedcom(read_gedcom_text(args.gedcom))
+            svg = render_fan_chart_svg(doc, args.root, generations=args.generations, overlay=args.overlay)
+            if args.out and not args.dry_run:
+                _safe_write_output(args.out, svg, args.gedcom, args.force)
+                log.info("Wrote SVG fan chart to %s", args.out)
+            elif args.dry_run:
+                log.info("Dry-run: would write SVG fan chart (%s bytes) to %s", len(svg), args.out or "stdout")
+            else:
+                sys.stdout.write(svg)
             return 0
 
         if args.command == "research-log":

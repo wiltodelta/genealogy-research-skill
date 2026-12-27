@@ -212,9 +212,7 @@ def collect_referenced_media_paths(data: dict[str, Any]) -> list[str]:
     """Return sorted unique relative paths of all referenced originals plus their restored/colorized derivatives."""
     restorations: dict[str, dict[str, str]] = data.get("restorations") or {}
     sources: set[str] = {
-        str(m.get("src") or "").strip()
-        for person in data.get("people") or []
-        for m in person.get("media") or []
+        str(m.get("src") or "").strip() for person in data.get("people") or [] for m in person.get("media") or []
     } | {str(upd.get("media_src") or "").strip() for upd in data.get("updates") or []}
     sources.discard("")
 
@@ -469,7 +467,9 @@ def verify_atlas_isolation(html_text: str, forbidden_tokens: list[str]) -> list[
 
 def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas") -> str:
     """Render standalone single-file HTML atlas using safe DOM APIs (zero innerHTML with user data)."""
-    payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    payload = (
+        json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    )
     safe_title = html.escape(title)
     page_lang = "ru" if data.get("lang") == "ru" else "en"
     return f"""<!DOCTYPE html>
@@ -504,6 +504,8 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .muted {{ color: #5c6b7a; font-size: 0.9rem; margin-top: 0.2rem; }}
   .badge {{ display: inline-block; background: #e8eef5; color: #1f3347; border-radius: 4px; padding: 0.1rem 0.45rem; font-size: 0.8rem; margin-left: 0.35rem; }}
   .rel-link {{ background: none; border: none; color: #1d5b96; text-decoration: underline; cursor: pointer; padding: 0 0.25rem 0 0; font: inherit; }}
+  .rel-link.proof-solid {{ border-bottom: 2px solid #059669; text-decoration: none; }}
+  .rel-link.proof-dashed {{ border-bottom: 2px dashed #d97706; text-decoration: none; }}
   svg.map {{ width: 100%; height: 320px; background: #f0f4f8; border: 1px solid #d9e0e7; border-radius: 6px; }}
   .lightbox {{ position: fixed; inset: 0; background: rgba(15, 23, 34, 0.85); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }}
   .lightbox.open {{ display: flex; }}
@@ -677,9 +679,10 @@ function el(tag, className, text) {{
   return node;
 }}
 
-function relButton(pid) {{
+function relButton(pid, proofClass = "") {{
   const person = PEOPLE_BY_ID[pid];
-  const btn = el("button", "rel-link", person ? person.name : pid);
+  const cls = proofClass ? "rel-link " + proofClass : "rel-link";
+  const btn = el("button", cls, person ? person.name : pid);
   btn.type = "button";
   btn.addEventListener("click", () => {{
     FOCUSED_ID = pid;
@@ -691,14 +694,14 @@ function relButton(pid) {{
   return btn;
 }}
 
-function appendRelRow(parentEl, label, ids) {{
+function appendRelRow(parentEl, label, ids, proofClass = "") {{
   const unique = [...new Set(ids)].filter(id => PEOPLE_BY_ID[id]);
   if (!unique.length) return;
   const row = el("div", "muted");
   row.appendChild(document.createTextNode(label + ": "));
   unique.forEach((id, idx) => {{
     if (idx > 0) row.appendChild(document.createTextNode(", "));
-    row.appendChild(relButton(id));
+    row.appendChild(relButton(id, proofClass));
   }});
   parentEl.appendChild(row);
 }}
@@ -749,7 +752,8 @@ function renderPeople(filterText = "") {{
           (fam.children || []).forEach(cid => children.push(cid));
         }}
       }});
-      appendRelRow(card, "Parents", parents);
+      const parentProofClass = (p.sources && p.sources.length >= 2) ? "proof-solid" : "proof-dashed";
+      appendRelRow(card, "Parents", parents, parentProofClass);
       appendRelRow(card, "Spouses", spouses);
       appendRelRow(card, "Children", children);
 
@@ -942,7 +946,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional archive root from which to copy referenced original, restored, and colorized media next to --out",
     )
     parser.add_argument("--edition", default="shared", help="Edition label for isolated builds")
-    parser.add_argument("--exclude-id", action="append", default=[], help="Exclude specific @I...@ IDs from this edition")
+    parser.add_argument(
+        "--exclude-id", action="append", default=[], help="Exclude specific @I...@ IDs from this edition"
+    )
     parser.add_argument("--include-living", action="store_true", help="Disable default living-person privacy redaction")
     parser.add_argument("--include-deceased-notes", action="store_true", help="Include raw notes of deceased people")
     parser.add_argument("--reference-year", type=int, default=None, help="Override current year for living check")
@@ -960,9 +966,7 @@ def main(argv: list[str] | None = None) -> int:
         doc = parse_gedcom(read_gedcom_text(args.gedcom))
         places = json.loads(args.places.read_text(encoding="utf-8")) if args.places else {}
         updates = json.loads(args.updates.read_text(encoding="utf-8")) if args.updates else []
-        restorations_manifest = (
-            json.loads(args.restorations.read_text(encoding="utf-8")) if args.restorations else None
-        )
+        restorations_manifest = json.loads(args.restorations.read_text(encoding="utf-8")) if args.restorations else None
         excluded = set(args.exclude_id)
         redact_living = not args.include_living
 

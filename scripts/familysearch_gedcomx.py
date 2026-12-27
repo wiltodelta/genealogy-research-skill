@@ -82,9 +82,7 @@ def _extract_names(person: dict[str, Any]) -> list[str]:
                 continue
             full = _as_str(form.get("fullText")).strip()
             parts = " ".join(
-                _as_str(part.get("value")).strip()
-                for part in (form.get("parts") or [])
-                if isinstance(part, dict)
+                _as_str(part.get("value")).strip() for part in (form.get("parts") or []) if isinstance(part, dict)
             ).strip()
             chosen = full or " ".join(parts.split())
             if chosen and chosen not in names:
@@ -153,9 +151,7 @@ def parse_gedcomx(document: dict[str, Any], source_sha256: str = "") -> dict[str
         if not isinstance(desc, dict):
             continue
         ark = extract_ark(desc.get("about"))
-        titles = [
-            _as_str(t.get("value")) for t in (desc.get("titles") or []) if isinstance(t, dict) and t.get("value")
-        ]
+        titles = [_as_str(t.get("value")) for t in (desc.get("titles") or []) if isinstance(t, dict) and t.get("value")]
         cites = [
             _as_str(c.get("value")) for c in (desc.get("citations") or []) if isinstance(c, dict) and c.get("value")
         ]

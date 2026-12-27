@@ -43,9 +43,7 @@ def test_bulk_ocr_command_backend_resume_and_dry_run(tmp_path: Path) -> None:
     assert main([str(scans), "--out-dir", str(out), "--backend", "command", "--cmd", cmd, "--dry-run"]) == 0
 
 
-def test_bulk_ocr_pdf_uses_embedded_text_and_falls_back_to_ocr(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_bulk_ocr_pdf_uses_embedded_text_and_falls_back_to_ocr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pdf = tmp_path / "chronicle.pdf"
     pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
     out = tmp_path / "pdf_out"

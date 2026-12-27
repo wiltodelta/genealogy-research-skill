@@ -106,3 +106,34 @@ def test_multicalendar_and_cli_integration(tmp_path: Path) -> None:
     assert q_out.is_file()
     assert main(["patch", str(ged), "--person", "@I2@", "--tag", "OCCU", "--value", "blacksmith"]) == 0
     assert json.loads(json.dumps({"ok": True}))["ok"]
+
+
+def test_svg_fan_chart_and_gedcom7_upgrades(tmp_path: Path) -> None:
+    from scripts.gedcom_tool import export_gedcom7
+    from scripts.proof_engine import render_fan_chart_svg
+
+    ged_text = (
+        _sample_pedigree_ged().replace("0 TRLR\n", "")
+        + "0 @I9@ INDI\n1 NAME Anna /Vetrov/\n1 SEX F\n1 _CUSTOM_TAG ok\n"
+        + "1 FAMC @F1@\n2 PEDI ADOP\n1 NO CHIL\n1 EXID Q42\n2 TYPE https://www.wikidata.org/entity/\n0 TRLR\n"
+    )
+    doc = parse_gedcom(ged_text)
+    for ov in ("gaps", "xdna", "collapse"):
+        svg = render_fan_chart_svg(doc, "@I1@", generations=4, overlay=ov)
+        assert svg.startswith("<svg ")
+        assert "stroke-dasharray" in svg
+        assert "Alex Vetrov" in svg
+
+    g7 = export_gedcom7(doc)
+    assert "1 SCHMA" in g7
+    assert "2 TAG _CUSTOM_TAG " in g7
+    assert "1 NCHI 0" in g7
+    assert "1 NO CHIL" not in g7
+    assert "2 PEDI ADOPTED" in g7
+    assert "1 EXID Q42" in g7
+
+    ged_file = tmp_path / "fan.ged"
+    ged_file.write_text(ged_text, encoding="utf-8")
+    svg_out = tmp_path / "fan.svg"
+    assert main(["fan", str(ged_file), "--root", "@I1@", "--overlay", "gaps", "--out", str(svg_out)]) == 0
+    assert svg_out.is_file() and "<svg " in svg_out.read_text(encoding="utf-8")

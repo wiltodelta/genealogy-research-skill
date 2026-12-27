@@ -136,12 +136,18 @@ def test_scenario2_dna_full_workflow_triangulation_leeds_subtract_haplogroup_tri
     assert [m["kit"] for m in sub["untested_parent_candidates"]] == ["MAT_COUSIN"]
 
     # 4. Haplogroup compatibility (positive and negative)
-    assert dna_triangulate.check_haplogroup_compatibility("R-M269>R-Z280>R-CTS1211", "R-Z280", "R-CTS1211", "y-dna")[
-        "compatible_on_path"
-    ] is True
-    assert dna_triangulate.check_haplogroup_compatibility("R-M269>R-Z280", "R-Z280", "I-M253", "y-dna")[
-        "compatible_on_path"
-    ] is False
+    assert (
+        dna_triangulate.check_haplogroup_compatibility("R-M269>R-Z280>R-CTS1211", "R-Z280", "R-CTS1211", "y-dna")[
+            "compatible_on_path"
+        ]
+        is True
+    )
+    assert (
+        dna_triangulate.check_haplogroup_compatibility("R-M269>R-Z280", "R-Z280", "I-M253", "y-dna")[
+            "compatible_on_path"
+        ]
+        is False
+    )
 
 
 def test_scenario3_discrepancies_calendar_inbox_and_rejected_match(tmp_path: Path) -> None:

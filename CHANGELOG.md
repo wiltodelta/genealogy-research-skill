@@ -2,6 +2,21 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [2.3.0] - 2026-12-27
+
+### Added — Next-Gen DNA Math, SVG Fan Chart & Full GEDCOM 7.0
+- **Next-Gen DNA Math (`scripts/dna_advanced.py` + `scripts/dna_triangulate.py` + `tests/test_dna_advanced.py`):**
+  - `banyan`: BanyanDNA-lite 22-autosome recombination simulator + $\sqrt{f}$ Cholesky multivariate-normal (MVN) hypothesis ranking with Bayes factors and posterior probabilities.
+  - `leiden-icw`: Louvain + Leiden connectivity-refined ICW community detection with configurable resolution parameter $\gamma$ (`--resolution`) for endogamous populations.
+  - `xdna-filter`: Fibonacci X-DNA eligible-ancestor path filter enforcing the genetic no-`M -> M` transmission rule.
+  - `ydna-tmrca`: Y-DNA Poisson-Gamma TMRCA estimator with analytical mean and 95% credible interval (`bigy700` 83.3 yrs/SNP and `yfull` 144.4 yrs/SNP presets).
+  - `visual-phase`: Viterbi HMM 3-sibling Visual Phasing inferring grandparental recombination breakpoints across noisy IBD windows.
+- **Self-Contained SVG Ancestor Fan Chart (`gedcom_tool.py fan` + `scripts/proof_engine.py`):**
+  - Renders print-ready radial SVG ancestor fan charts with `--overlay gaps` (proved/single-source/weak/missing), `--overlay xdna` (Fibonacci X-DNA), and `--overlay collapse` (pedigree collapse).
+  - Added solid vs. dashed proof-strength borders on parent connectors in the interactive HTML Atlas (`scripts/build_atlas.py`).
+- **Full GEDCOM 7.0 Export (`gedcom_tool.py export --format gedcom7`):**
+  - Emits `1 SCHMA` declarations for custom extension tags, preserves `EXID`/`TYPE` and `MEDI`, converts invalid `NO CHIL` to `1 NCHI 0` per GEDCOM 7.0 spec, and normalizes `ADOP`/`FOST`/`BIRTH` on `FAMC` `PEDI`.
+
 ## [2.2.0] - 2026-12-27
 
 ### Added — Global Probabilistic Linkage, IIIF & Paleography 2.0

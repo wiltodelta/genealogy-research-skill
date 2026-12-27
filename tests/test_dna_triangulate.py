@@ -79,7 +79,12 @@ def test_trio_vcf_insufficient_data_vcf_gz_het_phasing_and_roh_span(tmp_path: Pa
     # Only heterozygous sites (chr1:1000 and chr2:4000) returned by default, with ref/alt
     assert phased["phased_count"] == 2
     assert phased["phased_sites"][0] == {
-        "chrom": "1", "pos": 1000, "ref": "A", "alt": "G", "paternal": "0", "maternal": "1",
+        "chrom": "1",
+        "pos": 1000,
+        "ref": "A",
+        "alt": "G",
+        "paternal": "0",
+        "maternal": "1",
     }
 
     # ROH requires both site count AND physical span
@@ -171,7 +176,7 @@ def test_ftdna_single_kit_csv_reciprocal_dedup_and_proband_leeds(tmp_path: Path)
     # FTDNA single-kit format (Match Name without Name column) + European decimal comma + reciprocal duplicate
     ftdna_csv = tmp_path / "ftdna.csv"
     ftdna_csv.write_text(
-        'Match Name,Chromosome,Start Location,End Location,Centimorgans,Matching SNPs\n'
+        "Match Name,Chromosome,Start Location,End Location,Centimorgans,Matching SNPs\n"
         '"Cousin B",3,10000000,25000000,"14,2",1100\n'
         '"Cousin B",3,10000000,25000000,"14,2",1100\n'
         '"Cousin C",3,12000000,27000000,"13,5",1050\n',

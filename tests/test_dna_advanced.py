@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.dna_advanced import (
+    banyan_score_hypotheses,
+    leiden_cluster_icw,
+    visual_phase_siblings,
+    xdna_eligible_ancestors,
+    ydna_tmrca,
+)
+
+
+def test_banyan_dna_lite_distinguishes_full_vs_half_sibling() -> None:
+    ped_full = {
+        "F": (None, None),
+        "M": (None, None),
+        "A": ("F", "M"),
+        "B": ("F", "M"),
+    }
+    ped_half = {
+        "F": (None, None),
+        "M1": (None, None),
+        "M2": (None, None),
+        "A": ("F", "M1"),
+        "B": ("F", "M2"),
+    }
+    # Observed 2600 cM strongly favors full sibling over half sibling (~1750 cM)
+    res = banyan_score_hypotheses(
+        {"full_sibling": ped_full, "half_sibling": ped_half},
+        target="A",
+        observed_cm={"B": 2600.0},
+        trials=60,
+        seed=7,
+    )
+    assert res["ranked"][0]["hypothesis"] == "full_sibling"
+    assert res["ranked"][0]["posterior_probability"] > 0.85
+
+
+def test_leiden_icw_clustering_splits_communities() -> None:
+    edges = [
+        ("A1", "A2", 95.0),
+        ("A2", "A3", 85.0),
+        ("A1", "A3", 90.0),
+        ("B1", "B2", 110.0),
+        ("B2", "B3", 105.0),
+        ("B1", "B3", 100.0),
+        ("A1", "B1", 22.0),  # weak bridge
+    ]
+    res = leiden_cluster_icw(edges, resolution=1.2, min_cm=20.0)
+    assert res["cluster_count"] == 2
+    member_sets = [set(c["members"]) for c in res["clusters"]]
+    assert {"A1", "A2", "A3"} in member_sets
+    assert {"B1", "B2", "B3"} in member_sets
+
+
+def test_fibonacci_xdna_filter_blocks_male_to_male() -> None:
+    # Complete 3-generation binary pedigree for a female tester (F) and male tester (M)
+    ped = {
+        "F_ROOT": ("DAD", "MOM", "F"),
+        "M_ROOT": ("DAD", "MOM", "M"),
+        "DAD": ("PGF", "PGM", "M"),
+        "MOM": ("MGF", "MGM", "F"),
+        "PGF": ("PGGF1", "PGGM1", "M"),
+        "PGM": ("PGGF2", "PGGM2", "F"),
+        "MGF": ("MGGF1", "MGGM1", "M"),
+        "MGM": ("MGGF2", "MGGM2", "F"),
+        "PGGF1": (None, None, "M"),
+        "PGGM1": (None, None, "F"),
+        "PGGF2": (None, None, "M"),
+        "PGGM2": (None, None, "F"),
+        "MGGF1": (None, None, "M"),
+        "MGGM1": (None, None, "F"),
+        "MGGF2": (None, None, "M"),
+        "MGGM2": (None, None, "F"),
+    }
+    f_res = xdna_eligible_ancestors(ped, "F_ROOT", max_generations=3)
+    # Female tester Fibonacci counts: gen1=2, gen2=3, gen3=5
+    assert f_res["count_by_generation"] == {1: 2, 2: 3, 3: 5}
+    f_ids = {a["id"] for a in f_res["ancestors"]}
+    assert "PGF" not in f_ids  # DAD (M) cannot inherit X from PGF (M)
+
+    m_res = xdna_eligible_ancestors(ped, "M_ROOT", max_generations=3)
+    # Male tester Fibonacci counts: gen1=1, gen2=2, gen3=3
+    assert m_res["count_by_generation"] == {1: 1, 2: 2, 3: 3}
+    m_ids = {a["id"] for a in m_res["ancestors"]}
+    assert "DAD" not in m_ids
+
+
+def test_ydna_poisson_gamma_tmrca_and_viterbi_visual_phasing() -> None:
+    y = ydna_tmrca(3, 5, preset="bigy700")
+    assert 200.0 < y["tmrca_mean_years"] < 550.0
+    assert y["ci95_years"][0] < y["tmrca_mean_years"] < y["ci95_years"][1]
+
+    # 3 siblings: first 4 windows ALL_IDENTICAL (2,2,2), then recombination to A_OPP_BC_IDENTICAL (0,0,2)
+    windows = [
+        {"pos_cm": 0.0, "ab": 2, "ac": 2, "bc": 2},
+        {"pos_cm": 10.0, "ab": 2, "ac": 2, "bc": 2},
+        {"pos_cm": 20.0, "ab": 1, "ac": 2, "bc": 2},  # single noisy window smoothed out by Viterbi
+        {"pos_cm": 30.0, "ab": 2, "ac": 2, "bc": 2},
+        {"pos_cm": 40.0, "ab": 0, "ac": 0, "bc": 2},
+        {"pos_cm": 50.0, "ab": 0, "ac": 0, "bc": 2},
+        {"pos_cm": 60.0, "ab": 0, "ac": 0, "bc": 2},
+    ]
+    phased = visual_phase_siblings(windows)
+    assert len(phased["blocks"]) == 2
+    assert phased["blocks"][0]["state"] == "ALL_IDENTICAL"
+    assert phased["blocks"][1]["state"] == "A_OPP_BC_IDENTICAL"
+    assert phased["breakpoints_cm"] == [35.0]
+
+
+def test_dna_triangulate_advanced_cli_entrypoints(tmp_path: Path) -> None:
+    from scripts.dna_triangulate import main
+
+    assert main(["ydna-tmrca", "--snps-a", "3", "--snps-b", "4", "--preset", "yfull"]) == 0
+    wf = tmp_path / "win.json"
+    wf.write_text(
+        json.dumps([{"pos_cm": 0.0, "ab": 2, "ac": 2, "bc": 2}, {"pos_cm": 10.0, "ab": 0, "ac": 0, "bc": 2}]),
+        encoding="utf-8",
+    )
+    assert main(["visual-phase", str(wf)]) == 0

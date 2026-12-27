@@ -823,6 +823,32 @@ def main(argv: list[str] | None = None) -> int:
     p_roh.add_argument("--min-run-sites", type=int, default=50)
     p_roh.add_argument("--min-span-bp", type=int, default=1_000_000)
 
+    p_ban = sub.add_parser("banyan", help="BanyanDNA-lite 22-chr simulator + sqrt(f) Cholesky MVN hypothesis scorer")
+    p_ban.add_argument("spec_json", type=Path, help="JSON with hypotheses, target, and observed_cm")
+    p_ban.add_argument("--trials", type=int, default=80)
+    p_ban.add_argument("--seed", type=int, default=42)
+
+    p_lei = sub.add_parser("leiden-icw", help="Louvain+Leiden ICW clustering with resolution gamma")
+    p_lei.add_argument("csv_file", type=Path)
+    p_lei.add_argument("--resolution", type=float, default=1.0)
+    p_lei.add_argument("--min-cm", type=float, default=20.0)
+    p_lei.add_argument("--max-cm", type=float, default=400.0)
+
+    p_xdna = sub.add_parser("xdna-filter", help="Fibonacci X-DNA eligible ancestor filter (blocks M -> M)")
+    p_xdna.add_argument("pedigree_json", type=Path, help="JSON mapping person_id -> [father, mother, sex]")
+    p_xdna.add_argument("--root", required=True)
+    p_xdna.add_argument("--max-generations", type=int, default=8)
+
+    p_yt = sub.add_parser("ydna-tmrca", help="Y-DNA Poisson-Gamma TMRCA estimator with 95% CI")
+    p_yt.add_argument("--snps-a", type=int, required=True)
+    p_yt.add_argument("--snps-b", type=int, required=True)
+    p_yt.add_argument("--preset", choices=["bigy700", "yfull"], default="bigy700")
+    p_yt.add_argument("--years-per-snp", type=float, default=None)
+
+    p_vp = sub.add_parser("visual-phase", help="Viterbi HMM Visual Phasing for 3 siblings")
+    p_vp.add_argument("windows_json", type=Path, help="JSON list of {pos_cm, ab, ac, bc} windows")
+    p_vp.add_argument("--recomb-prob", type=float, default=0.02)
+
     args = parser.parse_args(argv)
     try:
         if args.command == "ibd":
@@ -867,13 +893,55 @@ def main(argv: list[str] | None = None) -> int:
                 args.mother,
                 include_homozygous=args.include_homozygous,
             )
-        else:
+        elif args.command == "roh":
             result = estimate_roh_vcf(
                 args.vcf_file,
                 sample_col=args.sample,
                 min_run_sites=args.min_run_sites,
                 min_span_bp=args.min_span_bp,
             )
+        elif args.command == "banyan":
+            from scripts.dna_advanced import banyan_score_hypotheses
+
+            spec = json.loads(args.spec_json.read_text(encoding="utf-8"))
+            hyps = {name: {k: (v[0], v[1]) for k, v in ped.items()} for name, ped in spec["hypotheses"].items()}
+            result = banyan_score_hypotheses(
+                hyps,
+                target=spec["target"],
+                observed_cm=spec["observed_cm"],
+                trials=args.trials,
+                seed=args.seed,
+            )
+        elif args.command == "leiden-icw":
+            from scripts.dna_advanced import leiden_cluster_icw
+
+            raw_edges = [(a, b, w) for a, b, w, _ in load_match_edges(args.csv_file)]
+            result = leiden_cluster_icw(
+                raw_edges,
+                resolution=args.resolution,
+                min_cm=args.min_cm,
+                max_cm=args.max_cm,
+            )
+        elif args.command == "xdna-filter":
+            from scripts.dna_advanced import xdna_eligible_ancestors
+
+            raw_ped = json.loads(args.pedigree_json.read_text(encoding="utf-8"))
+            ped = {k: (v[0], v[1], str(v[2])) for k, v in raw_ped.items()}
+            result = xdna_eligible_ancestors(ped, args.root, max_generations=args.max_generations)
+        elif args.command == "ydna-tmrca":
+            from scripts.dna_advanced import ydna_tmrca
+
+            result = ydna_tmrca(
+                args.snps_a,
+                args.snps_b,
+                preset=args.preset,
+                years_per_snp=args.years_per_snp,
+            )
+        else:
+            from scripts.dna_advanced import visual_phase_siblings
+
+            windows = json.loads(args.windows_json.read_text(encoding="utf-8"))
+            result = visual_phase_siblings(windows, recomb_prob=args.recomb_prob)
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         return 0
     except (OSError, ValueError, KeyError) as exc:

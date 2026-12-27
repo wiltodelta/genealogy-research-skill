@@ -86,10 +86,7 @@ def _read_json(payload: bytes, records_key: str | None) -> tuple[list[str], list
                 header.append(key)
     if not header:
         raise ValueError("JSON contains no records or fields")
-    rows = [
-        (i + 1, ["" if item.get(k) is None else str(item[k]) for k in header])
-        for i, item in enumerate(data)
-    ]
+    rows = [(i + 1, ["" if item.get(k) is None else str(item[k]) for k in header]) for i, item in enumerate(data)]
     return header, rows
 
 
@@ -100,9 +97,7 @@ def _read_xlsx(payload: bytes, sheet: str | None) -> tuple[list[str], list[tuple
         raise ValueError("Reading .xlsx requires openpyxl and defusedxml (CSV/JSON work without them)") from exc
     if not getattr(openpyxl, "DEFUSEDXML", False):
         raise ValueError("Reading .xlsx requires defusedxml to be installed and active")
-    book = openpyxl.load_workbook(
-        io.BytesIO(payload), read_only=True, data_only=True, keep_links=False, keep_vba=False
-    )
+    book = openpyxl.load_workbook(io.BytesIO(payload), read_only=True, data_only=True, keep_links=False, keep_vba=False)
     try:
         if sheet is None and len(book.sheetnames) != 1:
             raise ValueError(f"Workbook has multiple sheets; specify --sheet ({book.sheetnames})")

@@ -53,6 +53,7 @@ class _GwarHostPinnedRedirectHandler(urllib.request.HTTPRedirectHandler):
         _validate_gwar_https_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
+
 BASE_URL = "https://gwar.mil.ru"
 ENTITY_KINDS: dict[str, str] = {
     "reports": "chelovek_donesenie",
