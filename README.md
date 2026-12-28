@@ -5,7 +5,7 @@
 [![Python 3.11+ stdlib core](https://img.shields.io/badge/Python-3.11%2B%20stdlib%20core-1d5b96.svg)](pyproject.toml)
 [![Agent Skills](https://img.shields.io/badge/Works%20with-Claude%20Code%20%7C%20Codex%20%7C%20Cursor%20%7C%20Antigravity%20%7C%20OpenClaw%20%7C%20Grok-0f172a.svg)](#install-as-an-agent-skill-recommended)
 
-by [Victor Kuznetsov](https://wiltodelta.com/) · [Live interactive demo](https://wiltodelta.com/projects/genealogy-research-skill/demo/) · [Project page](https://wiltodelta.com/projects/genealogy-research-skill/) · [Russian (README.ru.md)](README.ru.md) · [Changelog](CHANGELOG.md) · [Terms](TERMS.md) · [Privacy](PRIVACY.md)
+by [Victor Kuznetsov](https://wiltodelta.com/) · [Live interactive demo](https://wiltodelta.com/projects/genealogy-research-skill/demo/) · [Project page](https://wiltodelta.com/projects/genealogy-research-skill/) · [Changelog](CHANGELOG.md) · [Terms](TERMS.md) · [Privacy](PRIVACY.md)
 
 **Evidence-first AI genealogy skill for coding agents.** Trace ancestors across worldwide archives, run local peer-reviewed DNA and demographic math, audit proof chains in one canonical GEDCOM 5.5.1 file, and publish privacy-safe interactive HTML family atlases and SVG fan charts.
 
@@ -191,9 +191,9 @@ bash scripts/maintain.sh
 - `tests/` & `evals/` - `pytest` suite using synthetic fixtures (`tests/fixtures/`) and CI trigger/trap evals.
 - `LICENSE` - MIT License; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for upstream attributions.
 
-## Supported archives and terminology (EN / RU)
+## Supported archives and terminology
 
-Covers historical and modern genealogy sources worldwide (North America, UK/Ireland, Western/Northern/Eastern Europe, Latin America, Middle East, Asia, Africa, diaspora) with deep specialized support for the Russian Empire and former USSR (Russia, Ukraine, Belarus, Moldova/Bessarabia, Baltics, Caucasus, Central Asia, Poland): parish metric books (*метрические книги*), revision lists (*ревизские сказки*), confession lists (*исповедные ведомости*), household and resettlement lists (*посемейные и переселенческие списки*), civil registry (*ЗАГС*), military and repression databases (*Память народа*, *GWAR*, *Открытый список*), neural-OCR portals (*Яндекс Архив*, *ГАНО*, *ГААК*, *ГАВО*, *ЦГИА СПб*, *ДАЧгО*), IIIF collections (Gallica, LOC, Vatican, Bodleian, Polona, Riksarkivet), FamilySearch unindexed films, GEDCOM 5.5.1 / 7.0 / Gramps XML, and local DNA triangulation (*ДНК-триангуляция*, Familio, MyHeritage, FTDNA, GEDmatch, 23andMe, VCF trio).
+Covers historical and modern genealogy sources worldwide (North America, UK/Ireland, Western/Northern/Eastern Europe, Latin America, Middle East, Asia, Africa, diaspora) with deep specialized support for the Russian Empire and former USSR (Russia, Ukraine, Belarus, Moldova/Bessarabia, Baltics, Caucasus, Central Asia, Poland): parish metric books, revision lists, confession lists, household and resettlement lists, civil registry (ZAGS), military and repression databases (Pamyat Naroda, GWAR, Open List), neural-OCR portals (Yandex Archive and regional AIS portals), IIIF collections (Gallica, LOC, Vatican, Bodleian, Polona, Riksarkivet), FamilySearch unindexed films, GEDCOM 5.5.1 / 7.0 / Gramps XML, and local DNA triangulation (Familio, MyHeritage, FTDNA, GEDmatch, 23andMe, VCF trio).
 
 ## License & attribution
 
