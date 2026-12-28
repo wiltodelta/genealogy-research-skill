@@ -131,22 +131,39 @@ def simulate_pedigree_cm(
     `pedigree` maps person_id -> (father_id_or_None, mother_id_or_None) in any order (topologically sorted internally).
     """
     rng = random.Random(seed)
-    # Topological sort (parents before children)
+    # Auto-register implicit founders referenced in parent tuples so siblings sharing an unkeyed parent stay related
+    full_ped: dict[str, tuple[str | None, str | None]] = dict(pedigree)
+    for f_id, m_id in list(full_ped.values()):
+        if f_id and f_id not in full_ped:
+            full_ped[f_id] = (None, None)
+        if m_id and m_id not in full_ped:
+            full_ped[m_id] = (None, None)
+    if target not in full_ped:
+        raise ValueError(f"Target {target!r} not found in pedigree.")
+    for r in relatives:
+        if r not in full_ped:
+            raise ValueError(f"Relative {r!r} not found in pedigree.")
+
+    # Topological sort (parents before children) with explicit cycle rejection
     order: list[str] = []
-    visited: set[str] = set()
+    state: dict[str, int] = {}  # 1 = visiting, 2 = visited
 
     def visit(pid: str) -> None:
-        if pid in visited:
+        st = state.get(pid, 0)
+        if st == 2:
             return
-        visited.add(pid)
-        f_id, m_id = pedigree.get(pid, (None, None))
-        if f_id and f_id in pedigree:
+        if st == 1:
+            raise ValueError(f"Cycle detected in pedigree at {pid!r}")
+        state[pid] = 1
+        f_id, m_id = full_ped[pid]
+        if f_id:
             visit(f_id)
-        if m_id and m_id in pedigree:
+        if m_id:
             visit(m_id)
+        state[pid] = 2
         order.append(pid)
 
-    for pid in pedigree:
+    for pid in full_ped:
         visit(pid)
 
     samples: list[list[float]] = []
@@ -154,7 +171,7 @@ def simulate_pedigree_cm(
         genomes: dict[str, list[tuple[list[tuple[float, float, int]], list[tuple[float, float, int]]]]] = {}
         next_allele = 1
         for pid in order:
-            f_id, m_id = pedigree[pid]
+            f_id, m_id = full_ped[pid]
             chroms: list[tuple[list[tuple[float, float, int]], list[tuple[float, float, int]]]] = []
             if f_id is None or m_id is None:
                 a0_id, a1_id = next_allele, next_allele + 1
@@ -254,11 +271,14 @@ def banyan_score_hypotheses(
     norm = sum(exps) or 1.0
     for r, ex in zip(raw_results, exps, strict=False):
         r["posterior_probability"] = round(ex / norm, 4)
-        r["bayes_factor_vs_best"] = round(ex, 4)
+        # Bayes factor of best hypothesis vs this candidate (>= 1.0; < 3.0 triggers Human Review Card)
+        bf_best_vs_cand = math.exp(min(max_ll - r["log_likelihood"], 500.0))
+        r["bf_best_vs_candidate"] = round(bf_best_vs_cand, 4)
+        r["log10_bf_vs_best"] = round((r["log_likelihood"] - max_ll) / math.log(10.0), 3)
     return {"target": target, "observed_cm": observed_cm, "trials": trials, "ranked": raw_results}
 
 
-# --- 2. Louvain + Leiden-Refined ICW Clustering ---
+# --- 2. Louvain + Connected-Component Refined ICW Clustering ---
 
 
 def leiden_cluster_icw(
@@ -267,19 +287,50 @@ def leiden_cluster_icw(
     resolution: float = 1.0,
     min_cm: float = 20.0,
     max_cm: float = 400.0,
+    proband: str | None = None,
+    exclude_kits: set[str] | None = None,
+    min_icw_cm: float = 20.0,
     max_passes: int = 12,
 ) -> dict[str, Any]:
-    """Community detection on In-Common-With (ICW) match graphs with modularity resolution gamma + Leiden refinement."""
+    """Community detection on In-Common-With (ICW) match graphs with modularity resolution gamma.
+
+    When `proband` is supplied, excludes the proband hub from the graph, selects candidate matches
+    sharing [min_cm, max_cm] with the proband, and keeps ALL mutual cousin edges >= min_icw_cm
+    (never dropping close-relative links > max_cm between matches).
+    """
+    excluded = set(exclude_kits or set())
+    if proband:
+        excluded.add(proband)
+        eligible: set[str] = set()
+        for u, v, w in edges:
+            if u == proband and v not in excluded and min_cm <= w <= max_cm:
+                eligible.add(v)
+            elif v == proband and u not in excluded and min_cm <= w <= max_cm:
+                eligible.add(u)
+    else:
+        eligible = set()
+
     adj: dict[str, dict[str, float]] = defaultdict(dict)
     for u, v, w in edges:
-        if u == v or w < min_cm or w > max_cm:
+        if u == v or u in excluded or v in excluded:
+            continue
+        if proband:
+            if u not in eligible or v not in eligible or w < min_icw_cm:
+                continue
+        elif w < min_cm or w > max_cm:
             continue
         adj[u][v] = max(adj[u].get(v, 0.0), w)
         adj[v][u] = max(adj[v].get(u, 0.0), w)
 
     nodes = sorted(adj.keys())
     if not nodes:
-        return {"resolution": resolution, "modularity": 0.0, "cluster_count": 0, "clusters": []}
+        return {
+            "algorithm": "louvain_cc_refinement",
+            "resolution": resolution,
+            "modularity": 0.0,
+            "cluster_count": 0,
+            "clusters": [],
+        }
 
     deg = {u: sum(adj[u].values()) for u in nodes}
     two_m = sum(deg.values())
@@ -335,16 +386,16 @@ def leiden_cluster_icw(
             refined.append(sorted(comp))
 
     refined.sort(key=lambda c: (-len(c), c[0]))
-    # Compute final modularity Q
-    final_comm = {u: idx for idx, comp in enumerate(refined) for u in comp}
+    # Compute exact Newman-Girvan weighted modularity Q = sum_c [ L_c / m - gamma * (K_c / 2m)^2 ]
     q_val = 0.0
-    for u in nodes:
-        for v, w in adj[u].items():
-            if final_comm[u] == final_comm[v]:
-                q_val += w - resolution * (deg[u] * deg[v]) / two_m
-    q_val /= two_m
+    for comp in refined:
+        cset = set(comp)
+        two_lc = sum(w for u in comp for v, w in adj[u].items() if v in cset)
+        kc = sum(deg[u] for u in comp)
+        q_val += (two_lc / two_m) - resolution * ((kc / two_m) ** 2)
 
     return {
+        "algorithm": "louvain_cc_refinement",
         "resolution": resolution,
         "modularity": round(q_val, 4),
         "cluster_count": len(refined),
@@ -428,14 +479,12 @@ def ydna_tmrca(
     preset: str = "bigy700",
     years_per_snp: float | None = None,
     prior_alpha: float = 1.0,
-    prior_beta_years: float = 100.0,
+    prior_beta_years: float = 1_000_000.0,
 ) -> dict[str, Any]:
     """Estimate Y-DNA Time to Most Recent Common Ancestor (TMRCA) in years using a Poisson-Gamma model.
 
-    For two testers separated by 2 independent branches of length T years:
-    K = private_snps_a + private_snps_b ~ Poisson(2 * T / years_per_snp).
-    With conjugate Gamma(prior_alpha, 1 / prior_beta_years) prior on T:
-    Posterior T | K ~ Gamma(prior_alpha + K, 1 / prior_beta_years + 2 / years_per_snp).
+    Uses a weak/flat default prior (`prior_beta_years=1e6`) so SNP counts drive the estimate without
+    artificial shrinkage, and reports both MLE (`total_snps * years_per_snp / 2`) and Bayesian posterior.
     """
     if private_snps_a < 0 or private_snps_b < 0:
         raise ValueError("SNP counts must be non-negative.")
@@ -444,6 +493,7 @@ def ydna_tmrca(
         raise ValueError(f"Unknown Y-DNA preset {preset!r} (choose from {sorted(YDNA_SNP_RATES)})")
 
     total_snps = private_snps_a + private_snps_b
+    mle_ybp = (total_snps * rate_years) / 2.0
     post_shape = prior_alpha + total_snps
     post_rate = (1.0 / prior_beta_years) + (2.0 / rate_years)
     mean_ybp = post_shape / post_rate
@@ -453,52 +503,54 @@ def ydna_tmrca(
         "preset": preset,
         "years_per_snp": rate_years,
         "total_private_snps": total_snps,
+        "mle_years": round(mle_ybp, 1),
         "tmrca_mean_years": round(mean_ybp, 1),
         "ci95_years": [round(ci_low, 1), round(ci_high, 1)],
     }
 
 
-# --- 5. Viterbi Visual Phasing for 3 Siblings ---
+# --- 5. Exact 16-State Factored Meiosis Viterbi Visual Phasing for 3 Siblings ---
 
 
 def visual_phase_siblings(
     windows: list[dict[str, Any]],
     *,
-    recomb_prob: float = 0.02,
+    recomb_prob: float | None = None,
     emit_error: float = 0.05,
 ) -> dict[str, Any]:
-    """Infer grandparental recombination breakpoints for 3 siblings (A, B, C) via Viterbi HMM.
+    """Infer grandparental recombination breakpoints for 3 siblings (A, B, C) via 16-state Viterbi HMM.
 
-    Each window dict contains:
-      - pos_cm (float): genetic position in cM
-      - ab, ac, bc (int in {0, 1, 2}): pairwise IBD sharing state between siblings A-B, A-C, B-C.
-
-    Hidden states encode the 4 relative phase configurations of sibling B and C against sibling A
-    (anchored to grandparental pair (P1, M1)):
-      0: (P1, M1) / (P1, M1) -> expected IBD (ab=2, ac=2, bc=2)
-      1: (P1, M2) / (P1, M1) -> expected IBD (ab=1, ac=2, bc=1)
-      2: (P2, M1) / (P1, M2) -> expected IBD (ab=1, ac=1, bc=0)
-      3: (P2, M2) / (P1, M1) -> expected IBD (ab=0, ac=2, bc=0)
-      4: (P1, M1) / (P2, M2) -> expected IBD (ab=2, ac=0, bc=0)
-      5: (P2, M2) / (P2, M2) -> expected IBD (ab=0, ac=0, bc=2)
+    Hidden state (u_p, v_p, u_m, v_m) in {0,1}^4 encodes whether sibling B (u) and sibling C (v) match
+    sibling A on parental side 1 (p) and parental side 2 (m). Covers all 10 observable IBD triples
+    (ab, ac, bc) with exact sibling-symmetric Haldane transitions (single crossover in A flips both u and v).
     """
     if not windows:
         return {"breakpoints_cm": [], "blocks": []}
 
-    states: tuple[tuple[str, tuple[int, int, int]], ...] = (
-        ("ALL_IDENTICAL", (2, 2, 2)),
-        ("B_HALF_MAT_DIFF", (1, 2, 1)),
-        ("B_PAT_C_MAT_DIFF", (1, 1, 0)),
-        ("B_OPP_AC_IDENTICAL", (0, 2, 0)),
-        ("C_OPP_AB_IDENTICAL", (2, 0, 0)),
-        ("A_OPP_BC_IDENTICAL", (0, 0, 2)),
-    )
+    # 16 hidden states: (up, vp, um, vm) -> observable (ab, ac, bc)
+    states: list[tuple[int, int, int, int]] = [
+        (up, vp, um, vm) for up in (0, 1) for vp in (0, 1) for um in (0, 1) for vm in (0, 1)
+    ]
+
+    def _obs_for(st: tuple[int, int, int, int]) -> tuple[int, int, int]:
+        up, vp, um, vm = st
+        ab = (1 - up) + (1 - um)
+        ac = (1 - vp) + (1 - vm)
+        bc = int(up == vp) + int(um == vm)
+        return (ab, ac, bc)
+
+    state_obs = [_obs_for(st) for st in states]
     n_s = len(states)
-    stay_log = math.log(1.0 - recomb_prob)
-    switch_log = math.log(recomb_prob / (n_s - 1))
+
+    def _side_trans(u1: int, v1: int, u2: int, v2: int, r: float) -> float:
+        # Exact 3-meiosis transition for 1 parental chromosome (A, B, C symmetric):
+        # stay: 0 or 3 crossovers = (1-r)^3 + r^3; any of the 3 distinct transitions: 1 or 2 crossovers = r*(1-r)
+        if (u1, v1) == (u2, v2):
+            return max((1.0 - r) ** 3 + r**3, 1e-12)
+        return max(r * (1.0 - r), 1e-12)
 
     def emit_log(state_idx: int, obs: tuple[int, int, int]) -> float:
-        exp = states[state_idx][1]
+        exp = state_obs[state_idx]
         mismatches = sum(1 for a, b in zip(exp, obs, strict=False) if a != b)
         p = ((1.0 - emit_error) ** (3 - mismatches)) * ((emit_error / 2.0) ** mismatches)
         return math.log(max(p, 1e-12))
@@ -509,15 +561,24 @@ def visual_phase_siblings(
     dp.append([emit_log(s, obs0) for s in range(n_s)])
     back.append([-1] * n_s)
 
-    for w in windows[1:]:
+    for idx_w in range(1, len(windows)):
+        w = windows[idx_w]
         obs = (int(w["ab"]), int(w["ac"]), int(w["bc"]))
+        if recomb_prob is not None:
+            r = min(max(recomb_prob, 1e-6), 0.49)
+        else:
+            delta_cm = max(float(w["pos_cm"]) - float(windows[idx_w - 1]["pos_cm"]), 0.1)
+            r = min(max(0.5 * (1.0 - math.exp(-2.0 * delta_cm / 100.0)), 1e-4), 0.49)
         cur_dp: list[float] = []
         cur_bk: list[int] = []
         for s in range(n_s):
+            up2, vp2, um2, vm2 = states[s]
             best_prev = 0
             best_val = -1e18
             for p in range(n_s):
-                val = dp[-1][p] + (stay_log if p == s else switch_log)
+                up1, vp1, um1, vm1 = states[p]
+                trans_p = _side_trans(up1, vp1, up2, vp2, r) * _side_trans(um1, vm1, um2, vm2, r)
+                val = dp[-1][p] + math.log(trans_p)
                 if val > best_val:
                     best_val = val
                     best_prev = p
@@ -526,23 +587,25 @@ def visual_phase_siblings(
         dp.append(cur_dp)
         back.append(cur_bk)
 
-    # Backtrack optimal state path
     best_last = max(range(n_s), key=lambda s: dp[-1][s])
     path = [0] * len(windows)
     path[-1] = best_last
     for t in range(len(windows) - 1, 0, -1):
         path[t - 1] = back[t][path[t]]
 
+    # Group contiguous runs sharing the same observable IBD triple
     blocks: list[dict[str, Any]] = []
     breakpoints: list[float] = []
     start_idx = 0
     for idx in range(1, len(path) + 1):
-        if idx == len(path) or path[idx] != path[start_idx]:
+        if idx == len(path) or state_obs[path[idx]] != state_obs[path[start_idx]]:
+            ibd = state_obs[path[start_idx]]
             blocks.append(
                 {
                     "start_cm": float(windows[start_idx]["pos_cm"]),
                     "end_cm": float(windows[idx - 1]["pos_cm"]),
-                    "state": states[path[start_idx]][0],
+                    "ibd_triple": list(ibd),
+                    "state": f"IBD_{ibd[0]}_{ibd[1]}_{ibd[2]}",
                     "windows": idx - start_idx,
                 }
             )

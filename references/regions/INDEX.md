@@ -6,7 +6,7 @@ Use this two-level routing table to jump straight to the exact regional archive 
 |---|---|---|---|---|
 | **United States & Canada** | `references/north-america.md` | `auto` / `french` (Quebec) | Gregorian; 1950 US Census open | NARA, FamilySearch FTS, Chronicling America, Reclaim The Records, LAC, BAnQ |
 | **UK & Ireland** | `references/uk-ireland.md` | `scottish_irish` / `auto` | Julian until 1752-09-02; Secretary Hand (1500-1700) | FreeBMD, FreeREG, FreeCEN, GRO, TNA UK, ScotlandsPeople, IrishGenealogy.ie, NLI |
-| **France** | `references/western-northern-europe.md` | `french` (`dit` names) | French Republican (1792-1805) -> `calendar --to french-republican` | *Archives Départementales*, INSEE MatchID (`deces.matchid.io`), BnF Gallica (IIIF) |
+| **France** | `references/western-northern-europe.md` | `french` (`dit` names) | French Republican (1792-1805) <-> Gregorian (`calendar --to french-republican` / `gregorian`) | *Archives Départementales*, INSEE MatchID (`deces.matchid.io`), BnF Gallica (IIIF) |
 | **Germany, Austria & Switzerland** | `references/western-northern-europe.md` | `germanic` | Kurrent/Sütterlin script; GOV historical hierarchy | Matricula Online, GOV (`gov.genealogy.net`), BSB Munich (IIIF), ONB (IIIF), e-codices |
 | **Italy, Spain & Portugal** | `references/western-northern-europe.md` | `hispanic` / `auto` | Ecclesiastical Latin registers; double surnames (Iberia) | Portale Antenati, PARES, Tombo.pt, Vatican Library (IIIF) |
 | **Netherlands & Belgium** | `references/western-northern-europe.md` | `dutch` (`van`/`de`) | Civil registration from 1811 | Open Archives (`openarch.nl`), WieWasWie, Delpher SRU |
@@ -19,7 +19,7 @@ Use this two-level routing table to jump straight to the exact regional archive 
 | **Moldova & Bessarabia** | `references/bessarabia-moldova.md` | `slavic` / `auto` | Russian / Romanian / Moldavian ASSR | ANA fonds 211/134, FamilySearch, JewishGen Bessarabia |
 | **Caucasus & Central Asia** | `references/caucasus-armenia.md`, `references/central-asia-kazakhstan.md` | `slavic` / `auto` | Cameral descriptions, WWII evacuation lists | *Kavkazskiy Kalendar*, `evacuation.archive.uz` |
 | **Latin America** | `references/latin-america-middle-east-asia-africa.md` | `hispanic` | Double paternal+maternal surnames; Catholic parish books | FamilySearch, PARES, Hemeroteca Nacional |
-| **Middle East & Jewish Diaspora** | `references/latin-america-middle-east-asia-africa.md`, `references/ashkenazi-records.md` | `ashkenazi` / `arabic` | Hebrew gematria (`calendar --to hebrew-gematria`), Ottoman *Nüfus* | JewishGen, JRI-Poland, Israel State Archives, Ottoman State Archives |
+| **Middle East & Jewish Diaspora** | `references/latin-america-middle-east-asia-africa.md`, `references/galicia-bukovina-poland.md`, `references/seed-sources.md` | `ashkenazi` / `arabic` | Hebrew gematria (`calendar --to hebrew-gematria`), Ottoman *Nüfus* | JewishGen, JRI-Poland, Israel State Archives, Ottoman State Archives |
 | **East & South Asia** | `references/latin-america-middle-east-asia-africa.md` | `east_asian` | *Jiapu*, *Koseki*, *Jokbo*, Panda/FIBIS | FamilySearch Chinese Genealogies, FIBIS, National Archives of India |
 | **Australia, New Zealand & Africa** | `references/western-northern-europe.md`, `references/latin-america-middle-east-asia-africa.md` | `auto` / `arabic` | Newspapers, colonial civil & shipping lists | Trove v3, DigitalNZ/Papers Past, ANOM, NASA/eGGSA |
 

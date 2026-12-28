@@ -828,11 +828,16 @@ def main(argv: list[str] | None = None) -> int:
     p_ban.add_argument("--trials", type=int, default=80)
     p_ban.add_argument("--seed", type=int, default=42)
 
-    p_lei = sub.add_parser("leiden-icw", help="Louvain+Leiden ICW clustering with resolution gamma")
+    p_lei = sub.add_parser("leiden-icw", help="Louvain+CC-refined ICW clustering with resolution gamma")
     p_lei.add_argument("csv_file", type=Path)
+    p_lei.add_argument(
+        "--proband", default=None, help="Proband kit ID (excluded from graph; selects candidate matches)"
+    )
+    p_lei.add_argument("--exclude", action="append", default=[], help="Kit ID to exclude (repeatable)")
     p_lei.add_argument("--resolution", type=float, default=1.0)
     p_lei.add_argument("--min-cm", type=float, default=20.0)
     p_lei.add_argument("--max-cm", type=float, default=400.0)
+    p_lei.add_argument("--min-icw-cm", type=float, default=20.0)
 
     p_xdna = sub.add_parser("xdna-filter", help="Fibonacci X-DNA eligible ancestor filter (blocks M -> M)")
     p_xdna.add_argument("pedigree_json", type=Path, help="JSON mapping person_id -> [father, mother, sex]")
@@ -921,6 +926,9 @@ def main(argv: list[str] | None = None) -> int:
                 resolution=args.resolution,
                 min_cm=args.min_cm,
                 max_cm=args.max_cm,
+                proband=args.proband,
+                exclude_kits=set(args.exclude),
+                min_icw_cm=args.min_icw_cm,
             )
         elif args.command == "xdna-filter":
             from scripts.dna_advanced import xdna_eligible_ancestors

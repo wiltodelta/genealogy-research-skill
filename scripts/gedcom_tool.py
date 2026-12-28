@@ -1808,7 +1808,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "calendar":
-            if args.to in ("gregorian", "julian"):
+            if args.to == "gregorian" and not re.match(r"^\d{4}-\d{2}-\d{2}$", args.iso_date.strip()):
+                from scripts.proof_engine import french_republican_to_gregorian
+
+                result = french_republican_to_gregorian(args.iso_date)
+            elif args.to in ("gregorian", "julian"):
                 direction = "julian-to-gregorian" if args.to == "gregorian" else "gregorian-to-julian"
                 result = convert_calendar(args.iso_date, direction)
             else:

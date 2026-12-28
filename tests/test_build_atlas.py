@@ -225,3 +225,23 @@ def test_atlas_restorations_map_lightbox_localization_and_share_site_export(tmp_
     assert (share_dir / "media/colorized/ancestor.webp").is_file()
     assert not (share_dir / "media/photos/living_rel.jpg").exists()
     assert not (share_dir / "media/restored/living_rel.webp").exists()
+
+
+def test_v302_focus_person_defined_and_shared_living_photo_blocked(tmp_path: Path) -> None:
+    from scripts.build_atlas import build_atlas_data, render_atlas_html
+    from scripts.gedcom_tool import parse_gedcom
+
+    ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @O1@ OBJE\n1 FILE media/shared_family_photo.jpg\n1 TITL Family group photo\n"
+        "0 @I1@ INDI\n1 NAME DeadGrandpa /Vetrov/\n1 SEX M\n1 BIRT\n2 DATE 1920\n1 DEAT\n2 DATE 1990\n1 OBJE @O1@\n"
+        "0 @I2@ INDI\n1 NAME LivingChild /Vetrov/\n1 SEX M\n1 BIRT\n2 DATE 1995\n1 OBJE @O1@\n"
+        "0 TRLR\n"
+    )
+    doc = parse_gedcom(ged)
+    data = build_atlas_data(doc, edition="shared", redact_living=True, reference_year=2026)
+    grandpa = next(p for p in data["people"] if p["id"] == "@I1@")
+    assert grandpa["media"] == [], "Shared photo attached to a living person must be excluded from deceased person too"
+    html_out = render_atlas_html(data, title="Test")
+    assert "function focusPerson(" in html_out
+    assert "shared_family_photo.jpg" not in html_out

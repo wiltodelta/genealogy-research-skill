@@ -383,7 +383,11 @@ def build_atlas_data(
                         }
                     )
 
-        person_media = _extract_person_media(indi, obje_by_xref, redaction_pattern)
+        person_media = [
+            m
+            for m in _extract_person_media(indi, obje_by_xref, redaction_pattern)
+            if m["src"] not in living_media_paths
+        ]
 
         people.append(
             {
@@ -679,18 +683,23 @@ function el(tag, className, text) {{
   return node;
 }}
 
+function focusPerson(pid) {{
+  const treeBtn = document.querySelector('nav button[data-tab="tree"]');
+  if (treeBtn) treeBtn.click();
+  FOCUSED_ID = pid;
+  const box = document.getElementById("search-box");
+  if (box) box.value = "";
+  renderPeople("");
+  const target = document.getElementById("person-" + pid);
+  if (target) target.scrollIntoView({{ behavior: "smooth", block: "center" }});
+}}
+
 function relButton(pid, proofClass = "") {{
   const person = PEOPLE_BY_ID[pid];
   const cls = proofClass ? "rel-link " + proofClass : "rel-link";
   const btn = el("button", cls, person ? person.name : pid);
   btn.type = "button";
-  btn.addEventListener("click", () => {{
-    FOCUSED_ID = pid;
-    document.getElementById("search-box").value = "";
-    renderPeople("");
-    const target = document.getElementById("person-" + pid);
-    if (target) target.scrollIntoView({{ behavior: "smooth", block: "center" }});
-  }});
+  btn.addEventListener("click", () => focusPerson(pid));
   return btn;
 }}
 

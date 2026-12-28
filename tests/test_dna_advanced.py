@@ -107,8 +107,8 @@ def test_ydna_poisson_gamma_tmrca_and_viterbi_visual_phasing() -> None:
     ]
     phased = visual_phase_siblings(windows)
     assert len(phased["blocks"]) == 2
-    assert phased["blocks"][0]["state"] == "ALL_IDENTICAL"
-    assert phased["blocks"][1]["state"] == "A_OPP_BC_IDENTICAL"
+    assert phased["blocks"][0]["state"] == "IBD_2_2_2"
+    assert phased["blocks"][1]["state"] == "IBD_0_0_2"
     assert phased["breakpoints_cm"] == [35.0]
 
 
@@ -194,3 +194,45 @@ def test_multidimensional_banyan_leiden_edge_cases_and_cli_json(
     assert main(["xdna-filter", str(ped_f), "--root", "R"]) == 0
     out_x = json.loads(capsys.readouterr().out)
     assert [a["id"] for a in out_x["ancestors"]] == ["M"]
+
+
+def test_v302_council_regressions_dna_math() -> None:
+    # 1. Single-edge modularity MUST be 0.0 (not 0.5)
+    single = leiden_cluster_icw([("M1", "M2", 100.0)], resolution=1.0, min_cm=20.0)
+    assert single["modularity"] == 0.0
+    assert single["algorithm"] == "louvain_cc_refinement"
+
+    # 2. Proband hub excluded & mutual close-relative edge > 400 cM preserved
+    edges = [
+        ("ME", "M1", 120.0),
+        ("ME", "M2", 110.0),
+        ("M1", "M2", 1800.0),  # M1 and M2 are parent/child to each other (>400 cM)
+    ]
+    res_p = leiden_cluster_icw(edges, proband="ME", min_cm=20.0, max_cm=400.0, min_icw_cm=20.0)
+    assert res_p["cluster_count"] == 1
+    assert set(res_p["clusters"][0]["members"]) == {"M1", "M2"}
+
+    # 3. 16-state visual phasing covers previously missing (2,1,1) triple
+    win_211 = [
+        {"pos_cm": 0.0, "ab": 2, "ac": 1, "bc": 1},
+        {"pos_cm": 10.0, "ab": 2, "ac": 1, "bc": 1},
+        {"pos_cm": 20.0, "ab": 1, "ac": 0, "bc": 1},
+        {"pos_cm": 30.0, "ab": 1, "ac": 0, "bc": 1},
+    ]
+    vp = visual_phase_siblings(win_211)
+    assert [b["state"] for b in vp["blocks"]] == ["IBD_2_1_1", "IBD_1_0_1"]
+
+    # 4. Y-DNA TMRCA weak prior no longer shrinks YFull 8 SNPs by 200 years
+    y = ydna_tmrca(3, 5, preset="yfull")
+    assert y["mle_years"] == 577.6
+    assert abs(y["tmrca_mean_years"] - 649.8) < 2.0
+
+    # 5. Banyan bf_best_vs_candidate >= 1.0 and auto-registers implicit founder
+    ped_imp: dict[str, tuple[str | None, str | None]] = {"A": ("UNKEYED_F", None), "B": ("UNKEYED_F", None)}
+    ped_unr: dict[str, tuple[str | None, str | None]] = {"A": (None, None), "B": (None, None)}
+    b_res = banyan_score_hypotheses(
+        {"half_sib": ped_imp, "unrelated": ped_unr}, target="A", observed_cm={"B": 1750.0}, trials=40, seed=5
+    )
+    assert b_res["ranked"][0]["hypothesis"] == "half_sib"
+    assert b_res["ranked"][0]["bf_best_vs_candidate"] == 1.0
+    assert b_res["ranked"][1]["bf_best_vs_candidate"] > 10.0

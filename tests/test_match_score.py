@@ -75,7 +75,7 @@ def test_fellegi_sunter_and_abe_homonym_margin(tmp_path: Path) -> None:
     res_good = score_pair(query, good, name_system="ashkenazi")
     res_bad = score_pair(query, bad, name_system="ashkenazi")
     assert res_good["verdict"] == "strong-match"
-    assert res_bad["verdict"] == "non-match"
+    assert res_bad["verdict"] in ("non-match", "conflict")
     assert res_good["llr_bits"] > res_bad["llr_bits"] + 15.0
 
     # Rare surname carries strictly higher LLR than common surname
@@ -118,8 +118,10 @@ def test_match_score_conflicts_thresholds_and_cli_json(tmp_path: Path, capsys: p
 
     assert rank_candidates(query, [])["decision"] == "no-candidates"
     rej = rank_candidates(query, [year_conflict], min_llr=8.0)
-    assert rej["decision"] == "reject-below-threshold"
+    assert rej["decision"] == "reject-conflict"
     assert rej["winner"] is None
+    low_cand = {"id": "c3", "surname": "Orlov", "given_name": "Nikolay"}
+    assert rank_candidates(query, [low_cand], min_llr=8.0)["decision"] == "reject-below-threshold"
 
     f_a = tmp_path / "a.json"
     f_b = tmp_path / "b.json"
@@ -129,3 +131,53 @@ def test_match_score_conflicts_thresholds_and_cli_json(tmp_path: Path, capsys: p
     assert main(["score", str(f_a), str(f_b)]) == 0
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["fields"]["sex"]["status"] == "conflict"
+
+
+def test_v302_council_regressions_match_score() -> None:
+    # 1. Identical non-Latin (Hebrew / CJK) names score positive exact match, NOT -8.77 mismatch
+    heb = score_pair({"surname": "כהן", "given_name": "דוד"}, {"surname": "כהן", "given_name": "דוד"})
+    assert heb["fields"]["surname"]["status"] == "exact"
+    assert heb["fields"]["given_name"]["status"] == "exact"
+    assert heb["llr_bits"] > 10.0
+
+    # 2. Slavic -ский / -ская exact match
+    assert normalize_surname("Достоевский", system="slavic") == normalize_surname("Достоевская", system="slavic")
+
+    # 3. Hispanic maternal-only overlap does NOT score exact
+    hisp = score_pair(
+        {"surname": "García López", "given_name": "Juan"},
+        {"surname": "Pérez López", "given_name": "Juan"},
+        name_system="hispanic",
+    )
+    assert hisp["fields"]["surname"]["status"] != "exact"
+
+    # 4. Daitch-Mokotoff schd and tch reachable
+    assert set(daitch_mokotoff("Tchaikovsky")) & set(daitch_mokotoff("Chaikovsky"))
+
+    # 5. Shadowed initial branch reachable
+    init_res = score_pair({"given_name": "I"}, {"given_name": "Ivan"})
+    assert init_res["fields"]["given_name"]["status"] == "initial"
+
+    # 6. Hard accept gate: lone name+year or sex conflict must NEVER auto-accept
+    lone_name_only = rank_candidates(
+        {"surname": "Vetrov", "given_name": "Ivan", "birth_year": 1885},
+        [{"id": "c1", "surname": "Vetrov", "given_name": "Ivan", "birth_year": 1885}],
+    )
+    assert lone_name_only["decision"] == "insufficient-discriminators"
+    assert lone_name_only["winner"] is None
+
+    sex_bad = rank_candidates(
+        {"surname": "Vetrov", "given_name": "Ivan", "birth_year": 1885, "birth_place": "Tver", "sex": "M"},
+        [
+            {
+                "id": "c1",
+                "surname": "Vetrov",
+                "given_name": "Ivan",
+                "birth_year": 1885,
+                "birth_place": "Tver",
+                "sex": "F",
+            }
+        ],
+    )
+    assert sex_bad["decision"] == "reject-conflict"
+    assert sex_bad["winner"] is None

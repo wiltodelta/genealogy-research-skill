@@ -2,6 +2,19 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [3.0.2] - 2026-12-27
+
+### Fixed — Cross-Model Flagship Council P0 Audit Fixes
+- **HTML Atlas (`scripts/build_atlas.py`):** Defined missing `focusPerson(pid)` (fixing `ReferenceError` on Photo Gallery clicks) and filtered `living_media_paths` out of deceased individuals' media so shared living/deceased family photos never leak into shared/public atlases.
+- **Proof Engine, Patcher & Calendars (`scripts/proof_engine.py`, `scripts/gedcom_tool.py`):**
+  - `check_proof_chains` now reports every non-proved ancestor edge (no longer masking deeper weak links behind an unproved root).
+  - `_parent_edges` / `calculate_relationship` exclude `PEDI ADOPTED`/`FOSTER`/`SEALING` from biological kinship, reject ancestor cycles explicitly, avoid mixing parents across two `FAMC` records, align `2nd Great-Grandparent` with `SHARED_CM_V4`, and skip ordinary single-couple v4 outlier flagging on double cousins / inbred pedigrees.
+  - `patch_gedcom_lossless` is now strictly byte-preserving (preserves original encoding, BOM, CRLF/LF, file mode, validates tags against `^[A-Z0-9_]+$`, and appends repeatable `SOUR`/`NOTE`/`OBJE` subtags without clobbering existing citations).
+  - Added `french_republican_to_gregorian` (wired into `gedcom_tool.py calendar --to gregorian`), fixed Hebrew `ה׳` thousands prefix & `לפ״ק` suffix, and added Church Slavonic `ҁ`/`ѿ`/combining titlo handling.
+- **Probabilistic Record Linkage (`scripts/match_score.py`):** Added native Unicode fallback so identical Hebrew/Arabic/CJK names match positively instead of scoring `-8.77` mismatch; unified Slavic `-ский/-ская` stems; made Hispanic surname matching positional (paternal-first); fixed shadowed `schd` and added `tch` in Daitch-Mokotoff; fixed shadowed `initial` branch; enforced Blind Record Check `accept` gate (`>=2` non-name discriminators + zero sex/year conflicts) and wired `--surname-freq` into `rank`.
+- **Next-Gen DNA Math (`scripts/dna_advanced.py`, `scripts/dna_triangulate.py`):** Fixed Newman-Girvan weighted modularity (`Q == 0.0` on single-edge graph); added `--proband`/`--exclude`/`--min-icw-cm` to `leiden-icw`; upgraded `visual_phase_siblings` to the exact 16-state factored meiosis Viterbi HMM covering all 10 observable IBD triples; switched `ydna_tmrca` to a weak prior (`prior_beta_years=1e6`) + `mle_years`; auto-registered implicit founders and flipped `bf_best_vs_candidate >= 1.0` in `banyan`.
+- **Global Routing & Manifests:** Updated all 5 plugin manifests to global scope, expanded `scripts/find_sources.py` `REGIONS` worldwide, fixed the broken link in `references/regions/INDEX.md`, and clarified `README.md` CI eval wording.
+
 ## [3.0.1] - 2026-12-27
 
 ### Fixed & Hardened

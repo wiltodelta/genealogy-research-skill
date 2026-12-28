@@ -90,16 +90,28 @@ def ascii_fold(text: str) -> str:
     return re.sub(r"[^a-z\s'-]", " ", stripped)
 
 
+def _compare_fold(text: str) -> str:
+    """Fold Latin/Cyrillic to ASCII, or preserve NFKC casefolded native text for non-Latin scripts."""
+    folded = ascii_fold(text).strip()
+    if folded:
+        return folded
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).casefold()).strip()
+
+
 # --- 10 Global Naming Systems ---
 
-_SLAVIC_FEM_ENDINGS: tuple[tuple[str, str], ...] = (
-    ("skaya", "sky"),
-    ("tskaya", "tsky"),
+_SLAVIC_STEM_ENDINGS: tuple[tuple[str, str], ...] = (
+    ("skaya", "sk"),
+    ("skiy", "sk"),
+    ("skii", "sk"),
+    ("skoy", "sk"),
+    ("sky", "sk"),
     ("ova", "ov"),
     ("eva", "ev"),
     ("ina", "in"),
     ("yna", "yn"),
     ("aya", "y"),
+    ("oy", "y"),
 )
 
 _NORDIC_PATRONYMIC_RE = re.compile(r"(sson|son|sen|dotter|datter)$")
@@ -127,7 +139,7 @@ SUPPORTED_NAMING_SYSTEMS = (
 
 def normalize_surname(surname: str, *, system: str = "auto") -> list[str]:
     """Return canonical normalized surname token(s) for a given global naming system."""
-    raw = ascii_fold(surname).strip()
+    raw = _compare_fold(surname)
     if not raw:
         return []
     tokens = [t for t in re.split(r"[\s'-]+", raw) if t]
@@ -137,9 +149,9 @@ def normalize_surname(surname: str, *, system: str = "auto") -> list[str]:
     sys_key = system.lower()
     if sys_key == "slavic":
         base = tokens[-1]
-        for fem, masc in _SLAVIC_FEM_ENDINGS:
-            if base.endswith(fem) and len(base) > len(fem) + 1:
-                base = base[: -len(fem)] + masc
+        for suffix, stem in _SLAVIC_STEM_ENDINGS:
+            if base.endswith(suffix) and len(base) > len(suffix) + 1:
+                base = base[: -len(suffix)] + stem
                 break
         return [base]
 
@@ -225,11 +237,11 @@ def normalize_surname(surname: str, *, system: str = "auto") -> list[str]:
         core = [t for t in tokens if t not in _FRENCH_PARTICLES]
         return ["".join(core or tokens)]
 
-    # "auto": apply light Slavic feminine normalization + particle stripping
+    # "auto": apply light Slavic normalization + particle stripping
     base = tokens[-1]
-    for fem, masc in _SLAVIC_FEM_ENDINGS:
-        if base.endswith(fem) and len(base) > len(fem) + 2:
-            return [base[: -len(fem)] + masc, base]
+    for suffix, stem in _SLAVIC_STEM_ENDINGS:
+        if base.endswith(suffix) and len(base) > len(suffix) + 2:
+            return [base[: -len(suffix)] + stem, base]
     core = [t for t in tokens if t not in _DUTCH_PARTICLES and t not in _FRENCH_PARTICLES]
     joined = "".join(core or tokens)
     return [joined]
@@ -255,10 +267,14 @@ _DM_RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...], tuple[str, ...]], 
     ("szcs", ("2",), ("4",), ("4",)),
     ("tsch", ("4",), ("4",), ("4",)),
     ("ttsch", ("4",), ("4",), ("4",)),
+    ("ttch", ("4",), ("4",), ("4",)),
+    ("schd", ("2",), ("43",), ("43",)),
+    ("scht", ("2",), ("43",), ("43",)),
     ("dzh", ("4",), ("4",), ("4",)),
     ("sch", ("4",), ("4",), ("4",)),
     ("sht", ("2",), ("43",), ("43",)),
-    ("schd", ("2",), ("43",), ("43",)),
+    ("szt", ("2",), ("43",), ("43",)),
+    ("tch", ("4",), ("4",), ("4",)),
     ("chs", ("5",), ("54",), ("54",)),
     ("czs", ("4",), ("4",), ("4",)),
     ("drz", ("4",), ("4",), ("4",)),
@@ -526,9 +542,9 @@ def double_metaphone(name: str) -> tuple[str, str]:
 
 
 def jaro_winkler(a: str, b: str, *, prefix_scale: float = 0.1) -> float:
-    """Compute Jaro-Winkler similarity in [0.0, 1.0]."""
-    s1 = ascii_fold(a).strip()
-    s2 = ascii_fold(b).strip()
+    """Compute Jaro-Winkler similarity in [0.0, 1.0] (supports Latin, Cyrillic, and native Unicode scripts)."""
+    s1 = _compare_fold(a)
+    s2 = _compare_fold(b)
     if s1 == s2:
         return 1.0 if s1 else 0.0
     len1, len2 = len(s1), len(s2)
@@ -596,10 +612,14 @@ def score_pair(
     if sur_a and sur_b:
         norm_a = normalize_surname(sur_a, system=name_system)
         norm_b = normalize_surname(sur_b, system=name_system)
-        exact_overlap = bool(set(norm_a) & set(norm_b))
+        if name_system.lower() == "hispanic" and norm_a and norm_b:
+            # Positional check: paternal surname (index 0) must agree for exact match
+            exact_overlap = norm_a[0] == norm_b[0]
+        else:
+            exact_overlap = bool(set(norm_a) & set(norm_b))
         dm_overlap = bool(set(daitch_mokotoff(sur_a)) & set(daitch_mokotoff(sur_b)))
-        mp_a = set(double_metaphone(sur_a)) - {""}
-        mp_b = set(double_metaphone(sur_b)) - {""}
+        mp_a = {k for k in double_metaphone(sur_a) if len(k) >= 2}
+        mp_b = {k for k in double_metaphone(sur_b) if len(k) >= 2}
         mp_overlap = bool(mp_a & mp_b)
         jw = max((jaro_winkler(x, y) for x in norm_a for y in norm_b), default=0.0)
         # Base u-probability modulated by surname frequency if provided
@@ -623,19 +643,19 @@ def score_pair(
     giv_a = str(rec_a.get("given_name") or "").strip()
     giv_b = str(rec_b.get("given_name") or "").strip()
     if giv_a and giv_b:
-        fa, fb = ascii_fold(giv_a).split(), ascii_fold(giv_b).split()
+        fa, fb = _compare_fold(giv_a).split(), _compare_fold(giv_b).split()
         ga = fa[0] if fa else ""
         gb = fb[0] if fb else ""
         jw_g = jaro_winkler(ga, gb)
         if ga == gb and ga:
             w = _llr(0.92, 0.03)
             status = "exact"
-        elif ga and gb and (ga.startswith(gb) or gb.startswith(ga) or jw_g >= 0.85):
-            w = _llr(0.80, 0.08)
-            status = "prefix_or_fuzzy"
         elif ga and gb and ga[0] == gb[0] and (len(ga) == 1 or len(gb) == 1):
             w = _llr(0.70, 0.12)
             status = "initial"
+        elif ga and gb and (ga.startswith(gb) or gb.startswith(ga) or jw_g >= 0.85):
+            w = _llr(0.80, 0.08)
+            status = "prefix_or_fuzzy"
         else:
             w = _llr(0.05, 0.92)
             status = "mismatch"
@@ -669,8 +689,8 @@ def score_pair(
     pl_a = str(rec_a.get("birth_place") or "").strip()
     pl_b = str(rec_b.get("birth_place") or "").strip()
     if pl_a and pl_b:
-        ta = {t for t in ascii_fold(pl_a).split() if len(t) > 2}
-        tb = {t for t in ascii_fold(pl_b).split() if len(t) > 2}
+        ta = {t for t in _compare_fold(pl_a).split() if len(t) >= 2}
+        tb = {t for t in _compare_fold(pl_b).split() if len(t) >= 2}
         jw_p = jaro_winkler(pl_a, pl_b)
         if ta and tb and ta == tb:
             w = _llr(0.88, 0.02)
@@ -715,12 +735,37 @@ def score_pair(
             total_llr += w
             breakdown[rel_key] = {"status": status, "jw": round(jw_r, 3), "weight": round(w, 2)}
 
-    # Convert LLR (bits) to posterior probability assuming 1:100 prior odds
-    prior_odds = 0.01
-    posterior_odds = prior_odds * (2.0**total_llr)
-    posterior_prob = posterior_odds / (1.0 + posterior_odds)
+    # Count non-name discriminating facts matched and hard conflicts (Blind Record Check gate)
+    hard_conflicts: list[str] = []
+    if breakdown.get("sex", {}).get("status") == "conflict":
+        hard_conflicts.append("sex")
+    if str(breakdown.get("birth_year", {}).get("status", "")).startswith("conflict_"):
+        hard_conflicts.append("birth_year")
 
-    if total_llr >= 10.0:
+    discriminators_matched = 0
+    if breakdown.get("birth_year", {}).get("status") in (
+        "exact",
+        "within_1y",
+        "within_2y",
+        "within_3y",
+        "within_4y",
+        "within_5y",
+    ):
+        discriminators_matched += 1
+    if breakdown.get("birth_place", {}).get("status") in ("exact", "partial_overlap"):
+        discriminators_matched += 1
+    # Patronymic and father_name count as a single father-identity discriminator
+    if breakdown.get("patronymic", {}).get("status") in ("match", "fuzzy") or breakdown.get("father_name", {}).get(
+        "status"
+    ) in ("match", "fuzzy"):
+        discriminators_matched += 1
+    for rk in ("mother_name", "spouse_name"):
+        if breakdown.get(rk, {}).get("status") in ("match", "fuzzy"):
+            discriminators_matched += 1
+
+    if hard_conflicts:
+        verdict = "conflict"
+    elif total_llr >= 10.0 and discriminators_matched >= 2:
         verdict = "strong-match"
     elif total_llr >= 5.0:
         verdict = "possible-match"
@@ -729,8 +774,9 @@ def score_pair(
 
     return {
         "llr_bits": round(total_llr, 2),
-        "posterior_probability": round(posterior_prob, 4),
         "verdict": verdict,
+        "discriminators_matched": discriminators_matched,
+        "hard_conflicts": hard_conflicts,
         "fields": breakdown,
     }
 
@@ -743,11 +789,15 @@ def rank_candidates(
     surname_freq: float | None = None,
     min_llr: float = 8.0,
     min_margin: float = 3.0,
+    min_discriminators: int = 2,
 ) -> dict[str, Any]:
-    """Rank candidates with ABE homonym runner-up margin guard.
+    """Rank candidates with ABE homonym margin guard and Blind Record Check discriminator gate.
 
-    Accepts the top candidate ONLY if its LLR >= min_llr AND (best_llr - runner_up_llr) >= min_margin.
-    Otherwise flags the match as 'ambiguous-homonym' for human/additional-fact resolution.
+    Accepts the top candidate ONLY if:
+      - zero hard conflicts (sex / birth_year)
+      - discriminators_matched >= min_discriminators (default 2)
+      - best_llr >= min_llr
+      - (best_llr - runner_up_llr) >= min_margin when multiple candidates exist.
     """
     scored: list[dict[str, Any]] = []
     for idx, cand in enumerate(candidates):
@@ -763,8 +813,14 @@ def rank_candidates(
     runner_up_llr = scored[1]["score"]["llr_bits"] if len(scored) > 1 else None
     margin = round(best_llr - runner_up_llr, 2) if runner_up_llr is not None else None
 
-    if best_llr < min_llr:
+    if best["score"]["hard_conflicts"]:
+        decision = "reject-conflict"
+        winner = None
+    elif best_llr < min_llr:
         decision = "reject-below-threshold"
+        winner = None
+    elif best["score"]["discriminators_matched"] < min_discriminators:
+        decision = "insufficient-discriminators"
         winner = None
     elif margin is not None and margin < min_margin:
         decision = "ambiguous-homonym"
@@ -806,6 +862,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rk.add_argument("query_json", type=Path)
     p_rk.add_argument("candidates_json", type=Path)
     p_rk.add_argument("--system", choices=list(SUPPORTED_NAMING_SYSTEMS), default="auto")
+    p_rk.add_argument("--surname-freq", type=float, default=None)
     p_rk.add_argument("--min-llr", type=float, default=8.0)
     p_rk.add_argument("--min-margin", type=float, default=3.0)
 
@@ -830,7 +887,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             q = json.loads(args.query_json.read_text(encoding="utf-8"))
             cands = json.loads(args.candidates_json.read_text(encoding="utf-8"))
-            out = rank_candidates(q, cands, name_system=args.system, min_llr=args.min_llr, min_margin=args.min_margin)
+            out = rank_candidates(
+                q,
+                cands,
+                name_system=args.system,
+                surname_freq=args.surname_freq,
+                min_llr=args.min_llr,
+                min_margin=args.min_margin,
+            )
         sys.stdout.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:

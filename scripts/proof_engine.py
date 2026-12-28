@@ -11,8 +11,11 @@ import difflib
 import heapq
 import os
 import re
+import shutil
+import stat
 import tempfile
-from datetime import date
+import unicodedata
+from datetime import date, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -76,14 +79,23 @@ def _display_name(indi: GedcomNode) -> str:
     return (n.value if n else (indi.xref or "")).replace("/", "").strip()
 
 
-def _parent_edges(doc: GedcomDocument) -> dict[str, list[tuple[str, str, GedcomNode]]]:
-    """Map child_xref -> list of (parent_xref, role_label, fam_node)."""
+_NON_BIO_PEDI = frozenset({"ADOPTED", "ADOP", "FOSTER", "FOST", "SEALING"})
+
+
+def _parent_edges(
+    doc: GedcomDocument, *, biological_only: bool = False
+) -> dict[str, list[tuple[str, str, GedcomNode]]]:
+    """Map child_xref -> list of (parent_xref, role_label, fam_node), optionally excluding non-biological PEDI."""
     edges: dict[str, list[tuple[str, str, GedcomNode]]] = {}
     for indi in doc.records_by_tag("INDI"):
         if not indi.xref:
             continue
         out: list[tuple[str, str, GedcomNode]] = []
         for famc in indi.find_all("FAMC"):
+            pedi_node = famc.find_first("PEDI")
+            pedi = pedi_node.value.strip().upper() if pedi_node and pedi_node.value else "BIRTH"
+            if biological_only and pedi in _NON_BIO_PEDI:
+                continue
             fam = doc.by_xref.get(famc.value)
             if fam is None or fam.tag != "FAM":
                 continue
@@ -156,17 +168,34 @@ def check_proof_chains(doc: GedcomDocument, root_xref: str, *, max_generations: 
                 best_first_weak[parent_id] = next_weak
                 heapq.heappush(heap, (-next_rank, gen + 1, parent_id, next_weak))
 
-    # Count blast radius (ancestors whose strongest route passes through each first_weak edge)
-    behind_map: dict[tuple[str, str], list[str]] = {}
+    # Compute upstream ancestors behind every non-proved edge (so deeper weak links are never masked)
+    def _upstream_ancestors(start: str, remaining_gens: int) -> set[str]:
+        found: set[str] = {start}
+        q: list[tuple[str, int]] = [(start, 0)]
+        while q:
+            cur, d = q.pop(0)
+            if d >= remaining_gens:
+                continue
+            for p_id, _r, _f in pedges.get(cur, ()):
+                if p_id not in found:
+                    found.add(p_id)
+                    q.append((p_id, d + 1))
+        return found
+
+    first_weak_counts: dict[tuple[str, str], list[str]] = {}
     for anc_id, fw in best_first_weak.items():
         if fw is not None:
-            behind_map.setdefault((fw[0], fw[1]), []).append(anc_id)
+            first_weak_counts.setdefault((fw[0], fw[1]), []).append(anc_id)
 
     weak_steps: list[dict[str, Any]] = []
-    for (cid, pid), anc_list in behind_map.items():
-        meta = dict(edge_grades[(cid, pid)])
-        meta["ancestors_behind"] = len(anc_list)
-        meta["blocked_ids"] = sorted(anc_list)
+    for (cid, pid), meta_orig in edge_grades.items():
+        if meta_orig["grade"] == "proved":
+            continue
+        meta = dict(meta_orig)
+        upstream = _upstream_ancestors(pid, max(0, max_generations - meta["generation"]))
+        meta["ancestors_behind"] = len(upstream)
+        meta["exclusively_blocked"] = len(first_weak_counts.get((cid, pid), []))
+        meta["blocked_ids"] = sorted(upstream)
         weak_steps.append(meta)
     weak_steps.sort(key=lambda x: (-x["ancestors_behind"], x["generation"], x["child_id"]))
 
@@ -230,11 +259,12 @@ def generate_relative_questions(
             p_parents = pedges.get(parent_id, [])
             questions_for_person: list[str] = []
             if (pid, parent_id) in weak_set:
-                child_ref = (
-                    f"your {side}"
-                    if (pid in living_ids and gen == 1 and side in ("father", "mother"))
-                    else ("a living family member" if pid in living_ids else f"**{_display_name(doc.by_xref[pid])}**")
-                )
+                if pid in living_ids and gen == 1 and side in ("paternal", "maternal"):
+                    child_ref = "your father" if side == "paternal" else "your mother"
+                elif pid in living_ids:
+                    child_ref = "a living family member"
+                else:
+                    child_ref = f"**{_display_name(doc.by_xref[pid])}**"
                 questions_for_person.append(
                     f"Do you have any document or family memory confirming that **{pname}** {lifespan} "
                     f"was the {role} of {child_ref}?"
@@ -291,7 +321,9 @@ def _format_relationship_label(d1: int, d2: int, shared_parents_at_lca: int) -> 
             return "Grandparent/Grandchild"
         if hi == 3:
             return "Great-Grandparent"
-        return f"{hi - 2}x Great-Grandparent"
+        gg_n = hi - 2
+        ord_g = {2: "2nd", 3: "3rd"}.get(gg_n, f"{gg_n}th")
+        return f"{ord_g} Great-Grandparent"
     if lo == 1 and removed == 0:
         return "Full Sibling" if shared_parents_at_lca >= 2 else "Half Sibling"
     if lo == 1:
@@ -319,22 +351,36 @@ def calculate_relationship(
         if x not in doc.by_xref or doc.by_xref[x].tag != "INDI":
             raise ValueError(f"Individual {x} not found in GEDCOM.")
 
-    pedges = _parent_edges(doc)
+    # Build biological parent map from a single biological FAMC per person (never mixing two FAMCs)
     parents_map: dict[str, tuple[str | None, str | None]] = {}
-    for pid, elist in pedges.items():
-        fa = next((p for p, r, _ in elist if r == "father"), None)
-        mo = next((p for p, r, _ in elist if r == "mother"), None)
-        parents_map[pid] = (fa, mo)
+    for indi in doc.records_by_tag("INDI"):
+        if not indi.xref:
+            continue
+        for famc in indi.find_all("FAMC"):
+            pedi_node = famc.find_first("PEDI")
+            pedi = pedi_node.value.strip().upper() if pedi_node and pedi_node.value else "BIRTH"
+            if pedi in _NON_BIO_PEDI:
+                continue
+            fam = doc.by_xref.get(famc.value)
+            if fam is None or fam.tag != "FAM":
+                continue
+            h_node = fam.find_first("HUSB")
+            w_node = fam.find_first("WIFE")
+            fa = h_node.value if h_node and h_node.value in doc.by_xref else None
+            mo = w_node.value if w_node and w_node.value in doc.by_xref else None
+            if fa or mo:
+                parents_map[indi.xref] = (fa, mo)
+                break
 
-    # Topological rank (ancestors have smaller rank than descendants)
+    # Reject ancestor cycles explicitly before recursion
     topo_cache: dict[str, int] = {}
 
     def topo_rank(pid: str, visiting: set[str] | None = None) -> int:
         if pid in topo_cache:
             return topo_cache[pid]
-        vis = visiting or set()
+        vis = visiting if visiting is not None else set()
         if pid in vis:
-            return 0
+            raise ValueError(f"Ancestor cycle detected involving {pid}")
         vis.add(pid)
         fa, mo = parents_map.get(pid, (None, None))
         r = 0
@@ -345,6 +391,9 @@ def calculate_relationship(
         vis.remove(pid)
         topo_cache[pid] = r
         return r
+
+    topo_rank(a)
+    topo_rank(b)
 
     kin_cache: dict[tuple[str, str], Fraction] = {}
 
@@ -410,14 +459,15 @@ def calculate_relationship(
     inbreeding_b = kinship(fa_b, mo_b)
 
     cm_range = SHARED_CM_V4.get(primary_label)
+    use_v4_range = bool(cm_range and len(lcas) <= 2 and inbreeding_a == 0 and inbreeding_b == 0)
     expected_cm = (
         round(cm_range[0], 1)
-        if (cm_range and len(lcas) <= 2 and inbreeding_a == 0 and inbreeding_b == 0)
+        if (use_v4_range and cm_range is not None)
         else round(min(3485.0, float(4 * f_ab) * 3485.0), 1)
     )
     dna_assessment: dict[str, Any] | None = None
     if observed_cm is not None:
-        if cm_range:
+        if use_v4_range and cm_range is not None:
             avg_cm, low_cm, high_cm = cm_range
             status = "consistent" if low_cm <= observed_cm <= high_cm else "outlier"
             dna_assessment = {
@@ -449,6 +499,33 @@ def calculate_relationship(
     }
 
 
+_VALID_GED_TAG_RE = re.compile(r"^[A-Z0-9_]+$")
+_REPEATABLE_SUBTAGS = frozenset({"SOUR", "NOTE", "OBJE"})
+
+
+def _detect_codec_and_bom(raw: bytes) -> tuple[str, bytes]:
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return ("utf-8", b"\xef\xbb\xbf")
+    if raw.startswith(b"\xff\xfe"):
+        return ("utf-16-le", b"\xff\xfe")
+    if raw.startswith(b"\xfe\xff"):
+        return ("utf-16-be", b"\xfe\xff")
+    head = raw[:512].upper()
+    if b"1 CHAR WINDOWS-1251" in head or b"1 CHAR CP1251" in head:
+        return ("cp1251", b"")
+    if b"1 CHAR ANSI" in head or b"1 CHAR WINDOWS-1252" in head:
+        try:
+            raw.decode("utf-8")
+            return ("utf-8", b"")
+        except UnicodeDecodeError:
+            return ("cp1252", b"")
+    try:
+        raw.decode("utf-8")
+        return ("utf-8", b"")
+    except UnicodeDecodeError:
+        return ("cp1251", b"")
+
+
 def patch_gedcom_lossless(
     gedcom_path: Path,
     *,
@@ -460,22 +537,34 @@ def patch_gedcom_lossless(
 ) -> dict[str, Any]:
     """Lossless byte-preserving GEDCOM patcher with unified diff preview and two-tier backups."""
     target = _norm_xref(person_xref)
-    original_text = gedcom_path.read_text(encoding="utf-8")
-    lines = original_text.splitlines(keepends=True)
+    tag_up = tag.strip().upper()
+    if not _VALID_GED_TAG_RE.match(tag_up):
+        raise ValueError(f"Invalid GEDCOM tag: {tag!r}")
+    sub_up = subtag.strip().upper() if subtag else None
+    if sub_up is not None and not _VALID_GED_TAG_RE.match(sub_up):
+        raise ValueError(f"Invalid GEDCOM subtag: {subtag!r}")
+
+    raw_bytes = gedcom_path.read_bytes()
+    codec, bom = _detect_codec_and_bom(raw_bytes)
+    original_text = raw_bytes[len(bom) :].decode(codec)
+    lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n)?", original_text)
+    if lines and lines[-1] == "":
+        lines.pop()
     newline = "\r\n" if "\r\n" in original_text else "\n"
 
     # Locate the target 0 @IX@ INDI record block verbatim
-    start_idx = next((i for i, ln in enumerate(lines) if ln.startswith(f"0 {target} ")), None)
+    start_idx = next(
+        (i for i, ln in enumerate(lines) if ln.startswith(f"0 {target} INDI")),
+        None,
+    )
     if start_idx is None:
-        raise ValueError(f"Record {target} not found in {gedcom_path}")
+        raise ValueError(f"INDI record {target} not found in {gedcom_path}")
     end_idx = next((i for i in range(start_idx + 1, len(lines)) if lines[i].startswith("0 ")), len(lines))
 
     updated_lines = list(lines)
     clean_val = re.sub(r"\s+", " ", value).strip()
-    tag_up = tag.upper()
 
-    if subtag:
-        sub_up = subtag.upper()
+    if sub_up:
         ev_idx = next(
             (i for i in range(start_idx + 1, end_idx) if updated_lines[i].strip() in (f"1 {tag_up}", f"1 {tag_up} Y")),
             None,
@@ -487,14 +576,18 @@ def patch_gedcom_lossless(
                 (i for i in range(ev_idx + 1, end_idx) if updated_lines[i].startswith("1 ")),
                 end_idx,
             )
-            sub_idx = next(
-                (i for i in range(ev_idx + 1, ev_end) if updated_lines[i].startswith(f"2 {sub_up} ")),
-                None,
-            )
-            if sub_idx is not None:
-                updated_lines[sub_idx] = f"2 {sub_up} {clean_val}{newline}"
-            else:
+            if sub_up in _REPEATABLE_SUBTAGS:
+                # Never clobber existing citations/notes and orphan their 3 PAGE children
                 updated_lines.insert(ev_end, f"2 {sub_up} {clean_val}{newline}")
+            else:
+                sub_idx = next(
+                    (i for i in range(ev_idx + 1, ev_end) if updated_lines[i].startswith(f"2 {sub_up} ")),
+                    None,
+                )
+                if sub_idx is not None:
+                    updated_lines[sub_idx] = f"2 {sub_up} {clean_val}{newline}"
+                else:
+                    updated_lines.insert(ev_end, f"2 {sub_up} {clean_val}{newline}")
         else:
             updated_lines.insert(end_idx, f"1 {tag_up}{newline}")
             updated_lines.insert(end_idx + 1, f"2 {sub_up} {clean_val}{newline}")
@@ -502,38 +595,41 @@ def patch_gedcom_lossless(
         updated_lines.insert(end_idx, f"1 {tag_up} {clean_val}{newline}")
 
     new_text = "".join(updated_lines)
+    new_bytes = bom + new_text.encode(codec)
     # Validate syntax before ever writing
     parse_gedcom(new_text)
 
     diff_text = "".join(
         difflib.unified_diff(
-            original_text.splitlines(keepends=True),
-            new_text.splitlines(keepends=True),
+            lines,
+            updated_lines,
             fromfile=f"a/{gedcom_path.name}",
             tofile=f"b/{gedcom_path.name}",
             n=2,
         )
     )
     backups: list[str] = []
-    if apply and new_text != original_text:
+    if apply and new_bytes != raw_bytes:
+        orig_mode = stat.S_IMODE(gedcom_path.stat().st_mode)
         imm_backup = gedcom_path.with_name(f"{gedcom_path.stem}.before-patch{gedcom_path.suffix}")
         if not imm_backup.exists():
-            imm_backup.write_text(original_text, encoding="utf-8")
+            shutil.copy2(gedcom_path, imm_backup)
             backups.append(str(imm_backup))
         rolling_bak = gedcom_path.with_suffix(gedcom_path.suffix + ".bak")
-        rolling_bak.write_text(original_text, encoding="utf-8")
+        shutil.copy2(gedcom_path, rolling_bak)
         backups.append(str(rolling_bak))
         fd, tmp_name = tempfile.mkstemp(dir=str(gedcom_path.parent), prefix=f".{gedcom_path.name}.", suffix=".tmp")
         tmp_path = Path(tmp_name)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(new_text)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(new_bytes)
+            os.chmod(tmp_path, orig_mode)
             os.replace(tmp_path, gedcom_path)
         except BaseException:
             tmp_path.unlink(missing_ok=True)
             raise
 
-    return {"applied": bool(apply and new_text != original_text), "diff": diff_text, "backups": backups}
+    return {"applied": bool(apply and new_bytes != raw_bytes), "diff": diff_text, "backups": backups}
 
 
 # --- Multi-Calendar Utilities (Hebrew, French Republican, Church Slavonic Numerals) ---
@@ -606,6 +702,7 @@ _CYRILLIC_NUMERALS: dict[str, int] = {
     "о": 70,
     "п": 80,
     "ч": 90,
+    "ҁ": 90,
     "р": 100,
     "с": 200,
     "т": 300,
@@ -615,41 +712,58 @@ _CYRILLIC_NUMERALS: dict[str, int] = {
     "х": 600,
     "ѱ": 700,
     "ѡ": 800,
+    "ѿ": 800,
     "ц": 900,
+}
+
+_FRENCH_YEAR_STARTS = (
+    date(1792, 9, 22),
+    date(1793, 9, 22),
+    date(1794, 9, 22),
+    date(1795, 9, 23),
+    date(1796, 9, 22),
+    date(1797, 9, 22),
+    date(1798, 9, 22),
+    date(1799, 9, 23),
+    date(1800, 9, 23),
+    date(1801, 9, 23),
+    date(1802, 9, 23),
+    date(1803, 9, 24),
+    date(1804, 9, 23),
+    date(1805, 9, 23),
+    date(1806, 9, 23),
+)
+_FRENCH_END = date(1805, 12, 31)
+_ROMAN_YEARS: dict[str, int] = {
+    "i": 1,
+    "ii": 2,
+    "iii": 3,
+    "iv": 4,
+    "v": 5,
+    "vi": 6,
+    "vii": 7,
+    "viii": 8,
+    "ix": 9,
+    "x": 10,
+    "xi": 11,
+    "xii": 12,
+    "xiii": 13,
+    "xiv": 14,
 }
 
 
 def gregorian_to_french_republican(iso_date: str) -> dict[str, Any]:
-    """Convert Gregorian YYYY-MM-DD (1792-09-22..1805-12-31) to French Republican calendar (approximate Romme rule)."""
+    """Convert Gregorian YYYY-MM-DD (1792-09-22..1805-12-31) to French Republican calendar."""
     dt = date.fromisoformat(iso_date)
-    if dt < _FRENCH_EPOCH:
-        raise ValueError("French Republican calendar began on 1792-09-22 (1 Vendemiaire Year I).")
-    # Exact historical equinox-start years for Years I-XIV (1792-1805)
-    year_starts = [
-        date(1792, 9, 22),
-        date(1793, 9, 22),
-        date(1794, 9, 22),
-        date(1795, 9, 23),
-        date(1796, 9, 22),
-        date(1797, 9, 22),
-        date(1798, 9, 22),
-        date(1799, 9, 23),
-        date(1800, 9, 23),
-        date(1801, 9, 23),
-        date(1802, 9, 23),
-        date(1803, 9, 24),
-        date(1804, 9, 23),
-        date(1805, 9, 23),
-        date(1806, 9, 23),
-    ]
+    if dt < _FRENCH_EPOCH or dt > _FRENCH_END:
+        raise ValueError("Date outside official French Republican calendar span (1792-09-22 to 1805-12-31).")
     rep_year = 0
-    for idx in range(len(year_starts) - 1):
-        if year_starts[idx] <= dt < year_starts[idx + 1]:
+    day_of_year = 0
+    for idx in range(len(_FRENCH_YEAR_STARTS) - 1):
+        if _FRENCH_YEAR_STARTS[idx] <= dt < _FRENCH_YEAR_STARTS[idx + 1]:
             rep_year = idx + 1
-            day_of_year = (dt - year_starts[idx]).days
+            day_of_year = (dt - _FRENCH_YEAR_STARTS[idx]).days
             break
-    else:
-        raise ValueError("Date outside official French Republican calendar span (1792-09-22 to 1806-09-22).")
     month_idx = min(day_of_year // 30, 12)
     day_num = (day_of_year % 30) + 1 if month_idx < 12 else (day_of_year - 360) + 1
     return {
@@ -662,13 +776,48 @@ def gregorian_to_french_republican(iso_date: str) -> dict[str, Any]:
     }
 
 
+def french_republican_to_gregorian(text: str) -> dict[str, Any]:
+    """Convert a French Republican date (e.g. '18 Brumaire An 8' or '18 Brumaire Year VIII') to Gregorian YYYY-MM-DD."""
+    folded = "".join(ch for ch in unicodedata.normalize("NFKD", text.strip().lower()) if not unicodedata.combining(ch))
+    m = re.match(r"^(\d{1,2})\s+([a-z]+)\s+(?:an|year|yr)?\s*([ivx]+|\d{1,2})$", folded)
+    if not m:
+        raise ValueError(f"Unrecognized French Republican date format: {text!r}")
+    day_num = int(m.group(1))
+    month_raw = m.group(2)
+    year_raw = m.group(3)
+    month_idx = next((i for i, mn in enumerate(_FRENCH_MONTHS) if mn.lower() == month_raw), None)
+    if month_idx is None:
+        raise ValueError(f"Unknown French Republican month: {month_raw!r}")
+    rep_year = int(year_raw) if year_raw.isdigit() else _ROMAN_YEARS.get(year_raw, 0)
+    if not (1 <= rep_year <= 14):
+        raise ValueError(f"French Republican year must be between 1 and 14 (got {year_raw!r}).")
+    max_day = 6 if month_idx == 12 else 30
+    if not (1 <= day_num <= max_day):
+        raise ValueError(f"Invalid day {day_num} for {_FRENCH_MONTHS[month_idx]}.")
+    offset = month_idx * 30 + (day_num - 1)
+    dt = _FRENCH_YEAR_STARTS[rep_year - 1] + timedelta(days=offset)
+    if dt > _FRENCH_END:
+        raise ValueError(f"Date {text!r} falls after official abolition (1805-12-31).")
+    return {
+        "input_date": text,
+        "calendar": "gregorian",
+        "gregorian_date": dt.isoformat(),
+    }
+
+
 def decode_hebrew_gematria_year(text: str, *, minor_era: bool = True) -> dict[str, Any]:
-    """Decode a Hebrew gravestone gematria year (e.g. תרפ״ג -> 5683 -> ~1922/1923 CE)."""
-    cleaned = re.sub(r'["״׳\'\s-]', "", text)
+    """Decode a Hebrew gravestone gematria year (handles ה׳ thousands prefix and לפ״ק/לפ״ג suffix)."""
+    s = re.sub(r'לפ["״\']?[קג]\s*$', "", text.strip())
+    thousands = 0
+    m_thou = re.match(r"^([א-ה])[׳']", s)
+    if m_thou:
+        thousands = _HEBREW_GEMATRIA[m_thou.group(1)] * 1000
+        s = s[m_thou.end() :]
+    cleaned = re.sub(r'["״׳\'\s-]', "", s)
     total = sum(_HEBREW_GEMATRIA.get(ch, 0) for ch in cleaned)
     if total == 0:
         raise ValueError(f"No Hebrew numeral letters found in {text!r}")
-    hebrew_year = total + 5000 if (minor_era and total < 1000) else total
+    hebrew_year = thousands + total if thousands else (total + 5000 if (minor_era and total < 1000) else total)
     ce_end = hebrew_year - 3760
     return {
         "input": text,
@@ -680,7 +829,8 @@ def decode_hebrew_gematria_year(text: str, *, minor_era: bool = True) -> dict[st
 
 def decode_cyrillic_numeral(text: str, *, byzantine_era: bool = True) -> dict[str, Any]:
     """Decode Church Slavonic Cyrillic numeral (e.g. ҂зрчз -> 7197 AM -> 1688/1689 CE)."""
-    s = text.strip().lower()
+    # Strip combining titlo diacritics (\u0483-\u0487) and whitespace/punctuation
+    s = re.sub(r"[\u0483-\u0487\s.\-]", "", text.strip().lower())
     total = 0
     i = 0
     while i < len(s):
@@ -691,7 +841,7 @@ def decode_cyrillic_numeral(text: str, *, byzantine_era: bool = True) -> dict[st
             total += _CYRILLIC_NUMERALS[s[i]]
             i += 1
         else:
-            i += 1
+            raise ValueError(f"Unknown Church Slavonic numeral character {s[i]!r} in {text!r}")
     if total == 0:
         raise ValueError(f"No Church Slavonic numeral characters decoded from {text!r}")
     out: dict[str, Any] = {"input": text, "numeric_value": total}

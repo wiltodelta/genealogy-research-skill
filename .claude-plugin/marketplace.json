@@ -5,8 +5,8 @@
     "url": "https://github.com/wiltodelta"
   },
   "metadata": {
-    "description": "Archival and genetic genealogy research skill and local CLI toolkit for ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources.",
-    "version": "3.0.1"
+    "description": "Global archival and genetic genealogy research skill and local CLI toolkit (North America, UK/Ireland, Europe, ex-USSR, Latin America, Middle East, Asia, Africa, and diaspora).",
+    "version": "3.0.2"
   },
   "plugins": [
     {

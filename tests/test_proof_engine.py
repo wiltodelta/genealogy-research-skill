@@ -107,7 +107,7 @@ def test_multicalendar_and_cli_integration(tmp_path: Path) -> None:
     assert main(["questions", str(ged), "--root", "@I1@", "--out", str(q_out)]) == 0
     assert q_out.is_file()
     assert main(["patch", str(ged), "--person", "@I2@", "--tag", "OCCU", "--value", "blacksmith"]) == 0
-    assert json.loads(json.dumps({"ok": True}))["ok"]
+    assert main(["calendar", "18 Brumaire An 8", "--to", "gregorian"]) == 0
 
 
 def test_svg_fan_chart_and_gedcom7_upgrades(tmp_path: Path) -> None:
@@ -230,3 +230,59 @@ def test_pedigree_collapse_inbreeding_and_edge_cases(tmp_path: Path, capsys: pyt
     assert main(["calendar", "1799-11-09", "--to", "french-republican"]) == 0
     cal_out = json.loads(capsys.readouterr().out)
     assert cal_out["formatted"] == "18 Brumaire An 8"
+
+
+def test_v302_council_regressions_proof_patch_calendars(tmp_path: Path) -> None:
+    from scripts.proof_engine import (
+        calculate_relationship,
+        check_proof_chains,
+        decode_cyrillic_numeral,
+        decode_hebrew_gematria_year,
+        french_republican_to_gregorian,
+        patch_gedcom_lossless,
+    )
+
+    # 1. Deeper weak edges are NOT masked behind an unproved root edge
+    ged_unproved_root = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @I1@ INDI\n1 NAME Root /A/\n1 FAMC @F1@\n"
+        "0 @I2@ INDI\n1 NAME Dad /A/\n1 FAMS @F1@\n1 FAMC @F2@\n"
+        "0 @I3@ INDI\n1 NAME Grandpa /A/\n1 FAMS @F2@\n"
+        "0 @F1@ FAM\n1 HUSB @I2@\n1 CHIL @I1@\n"
+        "0 @F2@ FAM\n1 HUSB @I3@\n1 CHIL @I2@\n"
+        "0 TRLR\n"
+    )
+    chk = check_proof_chains(parse_gedcom(ged_unproved_root), "@I1@")
+    weak_pairs = {(w["child_id"], w["parent_id"]) for w in chk["weak_steps"]}
+    assert ("@I1@", "@I2@") in weak_pairs
+    assert ("@I2@", "@I3@") in weak_pairs  # deeper weak edge is visible
+
+    # 2. Adoptive FAMC (PEDI ADOPTED) is excluded from biological relationship
+    ged_adopt = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @I1@ INDI\n1 NAME Child /A/\n1 FAMC @F1@\n2 PEDI ADOPTED\n"
+        "0 @I2@ INDI\n1 NAME AdoptDad /A/\n1 FAMS @F1@\n"
+        "0 @F1@ FAM\n1 HUSB @I2@\n1 CHIL @I1@\n0 TRLR\n"
+    )
+    rel_adop = calculate_relationship(parse_gedcom(ged_adopt), "@I1@", "@I2@")
+    assert rel_adop["kinship_coefficient"] == "0"
+
+    # 3. Byte-preserving CRLF patch preserves CRLF bytes and appends repeatable SOUR
+    crlf_bytes = (
+        b"0 HEAD\r\n1 GEDC\r\n2 VERS 5.5.1\r\n1 CHAR UTF-8\r\n"
+        b"0 @I1@ INDI\r\n1 NAME Ivan /Vetrov/\r\n1 BIRT\r\n2 DATE 1890\r\n2 SOUR @S1@\r\n3 PAGE p. 1\r\n"
+        b"0 TRLR\r\n"
+    )
+    crlf_path = tmp_path / "crlf.ged"
+    crlf_path.write_bytes(crlf_bytes)
+    patch_gedcom_lossless(crlf_path, person_xref="@I1@", tag="BIRT", subtag="SOUR", value="@S2@", apply=True)
+    patched = crlf_path.read_bytes()
+    assert b"\r\n" in patched and b"2 SOUR @S1@\r\n3 PAGE p. 1\r\n2 SOUR @S2@\r\n" in patched
+    assert (tmp_path / "crlf.before-patch.ged").read_bytes() == crlf_bytes
+
+    # 4. French Republican -> Gregorian, Hebrew ה׳/לפ״ק, and Cyrillic ҁ/ѿ/titlo
+    assert french_republican_to_gregorian("18 Brumaire An 8")["gregorian_date"] == "1799-11-09"
+    assert french_republican_to_gregorian("18 Brumaire Year VIII")["gregorian_date"] == "1799-11-09"
+    assert decode_hebrew_gematria_year("ה׳תרפ״ג לפ״ק")["hebrew_year"] == 5683
+    assert decode_cyrillic_numeral("ҁ\u0483")["numeric_value"] == 90
+    assert decode_cyrillic_numeral("ѿ")["numeric_value"] == 800

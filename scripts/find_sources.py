@@ -24,6 +24,15 @@ log = logging.getLogger(__name__)
 
 REFERENCES = Path(__file__).resolve().parents[1] / "references"
 REGIONS = (
+    "north-america",
+    "uk-ireland",
+    "western-europe",
+    "scandinavia",
+    "latin-america",
+    "middle-east",
+    "asia",
+    "africa",
+    "oceania",
     "russia",
     "ukraine",
     "belarus",
