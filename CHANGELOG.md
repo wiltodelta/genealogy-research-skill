@@ -2,6 +2,22 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [3.2.0] - 2026-12-27
+
+### Fixed & Hardened — Full-Repository Second-Opinion Council Audit
+- **Privacy & Publication Isolation (`scripts/gedcom_tool.py`, `scripts/build_atlas.py`, `scripts/__init__.py`):**
+  - Replaced unsafe `.lstrip("./")` path stripping with `strip_dot_slash_prefix` (preserving `..` traversal segments for rejection and `.hidden` filenames).
+  - Made `build_bundle(..., redact_living=True)` perform document redaction internally (not only in CLI), pruned living-only top-level `SOUR` records, stripped living-linked `OBJE` pointers from surviving deceased and `FAM` records, and tightened `_has_confirmed_death` to reject `1 NO DEAT` and note-only bare `1 DEAT` structures.
+  - Normalized and validated `--exclude-id` in `build_atlas.py` and `people_ids` in `record_update` / `build_atlas_data`, and restricted `restorations_map` strictly to surviving public media sources.
+  - Fixed `CONC` on empty-valued parent lines in `export_gedcom7` (`1 NOTE Hello` instead of `1 NOTEHello`), added `oral-testimony` to `EVIDENCE_STATUS_RE`, and expanded `.gitignore` for generated backups/manifests/crawler state.
+- **Security & Crawler Integrity (`scripts/iiif_fetch.py`, `scripts/inbox_tool.py`, `scripts/frontier_crawler.py`):**
+  - Hardened `validate_public_http_url` with `not ip.is_global` + IPv4-mapped IPv6 unwrapping (blocking RFC 6598 CGNAT `100.64.0.0/10`) and null-safe IIIF manifest parsing.
+  - Fixed `inbox_tool.py archive_patch` to check `is_symlink()` *before* `.resolve()`.
+  - Fixed `frontier_crawler.py` to skip occupied parent roles (no duplicate `FAMC`), record `spouse` family IDs in `seed_sum["fams"]`, and skip living Wikidata neighbors.
+- **Proof, Linkage & DNA Polish (`scripts/proof_engine.py`, `scripts/match_score.py`, `scripts/dna_triangulate.py`):**
+  - Ignored unresolved `@S...@` pointers in `_grade_parent_edge`, required explicit `sex == "F"` + biological parentage on `fan --overlay xdna`, defaulted `visual-phase --recomb-prob` to `None` (enabling Haldane distance-scaled transitions from CLI), added Polish `-ski`/`-ska`/`-cki`/`-cka` stems, `birth_year` bool/string guards, and `--min-discriminators` to `match_score.py rank`.
+- **Manifests & Test Hygiene:** Updated `.codex-plugin/plugin.json` `longDescription` to Global scope, expanded recursive link checks to uppercase paths (`INDEX.md`), upgraded homonym CLI eval to run `match_score.py rank`, and renamed all test functions to subsystem names (89 tests).
+
 ## [3.1.0] - 2026-12-27
 
 ### Added & Hardened — Crawler Safety, IIIF SSRF Guard, GEDCOM 7.0 & Executable Evals

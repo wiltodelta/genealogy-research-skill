@@ -103,19 +103,19 @@ def test_v3_progressive_disclosure_and_eval_suites() -> None:
         assert t["must_do"] and t["must_not_do"]
 
 
-def test_v310_recursive_links_global_manifests_and_executable_cli_evals(tmp_path: Path) -> None:
+def test_recursive_links_global_manifests_and_executable_cli_evals(tmp_path: Path) -> None:
     from scripts.dna_triangulate import main as dna_main
     from scripts.gedcom_tool import main as ged_main
     from scripts.match_score import main as match_main
 
-    # 1. Every references/**/*.md link inside SKILL.md and references/**/*.md must exist on disk
-    link_re = re.compile(r"`(references/[a-z0-9_/\-]+\.md)`")
+    # 1. Every references/**/*.md link (including uppercase INDEX.md) must exist on disk
+    link_re = re.compile(r"`(references/[A-Za-z0-9_/\-]+\.md)`")
     for md_path in [ROOT / "SKILL.md", *sorted((ROOT / "references").rglob("*.md"))]:
         text = md_path.read_text(encoding="utf-8")
         for ref in link_re.findall(text):
             assert (ROOT / ref).is_file(), f"Broken link {ref!r} in {md_path.relative_to(ROOT)}"
 
-    # 2. All 5 plugin manifests advertise Global scope
+    # 2. All 5 plugin manifests advertise Global scope (including Codex longDescription)
     for mrel in (
         ".claude-plugin/plugin.json",
         ".claude-plugin/marketplace.json",
@@ -124,7 +124,9 @@ def test_v310_recursive_links_global_manifests_and_executable_cli_evals(tmp_path
         "gemini-extension.json",
     ):
         txt = (ROOT / mrel).read_text(encoding="utf-8")
-        assert "Global" in txt, f"Manifest {mrel} missing Global scope description"
+        assert "global" in txt.lower(), f"Manifest {mrel} missing Global scope description"
+    codex_manifest = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert "global" in codex_manifest["interface"]["longDescription"].lower()
 
     # 3. Executable CLI golden-workflow checks matching evals/trigger_matrix.json
     sample_ged = ROOT / "tests" / "fixtures" / "sample_family.ged"
@@ -133,4 +135,10 @@ def test_v310_recursive_links_global_manifests_and_executable_cli_evals(tmp_path
     assert ged_main(["calendar", "18 Brumaire An 8", "--to", "gregorian"]) == 0
     assert ged_main(["calendar", "תרפ״ג", "--to", "hebrew-gematria"]) == 0
     assert dna_main(["ydna-tmrca", "--snps-a", "3", "--snps-b", "5", "--preset", "bigy700"]) == 0
-    assert match_main(["phonetic", "Schwartz"]) == 0
+    q_file = tmp_path / "q.json"
+    c_file = tmp_path / "c.json"
+    q_file.write_text(json.dumps({"surname": "Schwartz", "given_name": "Ivan", "birth_year": 1888}), encoding="utf-8")
+    c_file.write_text(
+        json.dumps([{"id": "a", "surname": "Schwartz", "given_name": "Ivan", "birth_year": 1888}]), encoding="utf-8"
+    )
+    assert match_main(["rank", str(q_file), str(c_file)]) == 0

@@ -51,13 +51,15 @@ def validate_public_http_url(url: str) -> None:
         raise ValueError(f"Unable to resolve host {host!r}: {exc}") from exc
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
+        check_ip = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped else ip
         if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
+            not check_ip.is_global
+            or check_ip.is_private
+            or check_ip.is_loopback
+            or check_ip.is_link_local
+            or check_ip.is_multicast
+            or check_ip.is_reserved
+            or check_ip.is_unspecified
         ):
             raise ValueError(f"Refusing to fetch non-public destination {host!r} ({ip})")
 
@@ -150,7 +152,10 @@ def parse_iiif_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     """Parse an IIIF Presentation API v2 or v3 manifest into a normalized canvas list."""
     manifest_id = str(manifest.get("id") or manifest.get("@id") or "")
     label = _extract_lang_text(manifest.get("label"))
-    attribution = _extract_lang_text(manifest.get("attribution") or manifest.get("requiredStatement", {}).get("value"))
+    req_stmt = manifest.get("requiredStatement")
+    attribution = _extract_lang_text(
+        manifest.get("attribution") or (req_stmt.get("value") if isinstance(req_stmt, dict) else None)
+    )
     rights = str(manifest.get("rights") or manifest.get("license") or "")
 
     manifest_type = str(manifest.get("type") or manifest.get("@type") or "")

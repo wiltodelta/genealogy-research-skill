@@ -107,15 +107,20 @@ def _parent_edges(
     return edges
 
 
-def _grade_parent_edge(child: GedcomNode, fam: GedcomNode, indep_groups: dict[str, str]) -> tuple[str, int]:
-    """Grade child -> parent proof link by distinct independence_group count on birth/christening/family."""
+def _grade_parent_edge(
+    child: GedcomNode,
+    fam: GedcomNode,
+    indep_groups: dict[str, str],
+    known_sources: set[str] | None = None,
+) -> tuple[str, int]:
+    """Grade child -> parent proof link by distinct resolved independence_group count on birth/christening/family."""
     sour_ids: list[str] = []
     for ev_tag in ("BIRT", "CHR"):
         for ev in child.find_all(ev_tag):
             sour_ids.extend(s.value for s in ev.find_all("SOUR"))
     sour_ids.extend(s.value for s in fam.find_all("SOUR"))
-    if not sour_ids:
-        sour_ids.extend(s.value for s in child.find_all("SOUR"))
+    if known_sources is not None:
+        sour_ids = [sid for sid in sour_ids if sid in known_sources]
     groups = {indep_groups.get(sid, sid) for sid in sour_ids if sid}
     if len(groups) >= 2:
         return ("proved", len(groups))
@@ -131,6 +136,7 @@ def check_proof_chains(doc: GedcomDocument, root_xref: str, *, max_generations: 
         raise ValueError(f"Root individual {root} not found in GEDCOM.")
 
     indep_groups = _source_independence_groups(doc)
+    known_sources = {s.xref for s in doc.records_by_tag("SOUR") if s.xref}
     pedges = _parent_edges(doc)
 
     # Dijkstra over strongest-route proof quality: state = (-min_rank_so_far, gen, pid, first_weak_edge)
@@ -147,7 +153,7 @@ def check_proof_chains(doc: GedcomDocument, root_xref: str, *, max_generations: 
             continue
         child_node = doc.by_xref[pid]
         for parent_id, role, fam in pedges.get(pid, ()):
-            grade, n_groups = _grade_parent_edge(child_node, fam, indep_groups)
+            grade, n_groups = _grade_parent_edge(child_node, fam, indep_groups, known_sources)
             e_rank = PROOF_RANK[grade]
             edge_grades[(pid, parent_id)] = {
                 "child_id": pid,
@@ -899,8 +905,9 @@ def render_fan_chart_svg(
     if root not in doc.by_xref or doc.by_xref[root].tag != "INDI":
         raise ValueError(f"Root individual {root} not found in GEDCOM.")
     gens = max(2, min(generations, 6))
-    pedges = _parent_edges(doc)
+    pedges = _parent_edges(doc, biological_only=(overlay == "xdna"))
     indep = _source_independence_groups(doc)
+    known_sources = {s.xref for s in doc.records_by_tag("SOUR") if s.xref}
     living_ids = (
         set()
         if include_living
@@ -924,12 +931,11 @@ def render_fan_chart_svg(
             child_ahn = ahn * 2 if role == "father" else ahn * 2 + 1
             if child_ahn in slots:
                 continue
-            grade, _ = _grade_parent_edge(c_node, fam, indep)
-            p_xdna = c_xdna and (role == "mother" or c_sex != "M")
+            grade, _ = _grade_parent_edge(c_node, fam, indep, known_sources)
+            p_xdna = c_xdna and (role == "mother" or c_sex == "F")
             slots[child_ahn] = (pid, grade, p_xdna)
             xref_counts[pid] = xref_counts.get(pid, 0) + 1
-            p_sex_node = doc.by_xref[pid].find_first("SEX")
-            slot_sex[child_ahn] = p_sex_node.value.upper()[:1] if p_sex_node and p_sex_node.value else "U"
+            slot_sex[child_ahn] = "M" if role == "father" else "F"
 
     cx, cy = 480.0, 490.0
     r_inner = 64.0

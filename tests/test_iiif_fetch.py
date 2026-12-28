@@ -161,11 +161,13 @@ def test_iiif_pagination_direct_url_and_error_handling(tmp_path: Path, capsys: p
     assert main(["inspect", str(tmp_path / "does_not_exist.json")]) == 2
 
 
-def test_v310_ssrf_guard_and_iiif_collection() -> None:
+def test_ssrf_guard_cgnat_and_iiif_collection() -> None:
     from scripts.iiif_fetch import validate_public_http_url
 
     with pytest.raises(ValueError):
         validate_public_http_url("http://127.0.0.1/manifest.json")
+    with pytest.raises(ValueError):
+        validate_public_http_url("http://100.64.0.1/manifest.json")
     with pytest.raises(ValueError):
         validate_public_http_url("http://169.254.169.254/latest/meta-data/")
     with pytest.raises(ValueError):

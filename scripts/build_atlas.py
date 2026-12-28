@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio
+    from . import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio, normalize_xref, strip_dot_slash_prefix
     from .gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -36,7 +36,7 @@ if __package__:
     )
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio
+    from scripts import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio, normalize_xref, strip_dot_slash_prefix
     from scripts.gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -164,7 +164,7 @@ def _extract_person_media(
         else:
             src = _child_value(node, "FILE")
             title = _child_value(node, "TITL")
-        src = src.replace("\\", "/").lstrip("./")
+        src = strip_dot_slash_prefix(src)
         if src and src not in seen:
             seen.add(src)
             media.append(
@@ -193,16 +193,16 @@ def build_restorations_map(
             continue
         if str(entry.get("category") or "") in RESTORATION_BLOCKED_CATEGORIES:
             continue
-        src = str(entry.get("source_rel_path") or "").replace("\\", "/").lstrip("./")
+        src = strip_dot_slash_prefix(str(entry.get("source_rel_path") or ""))
         if not src or src in blocked:
             continue
         rec: dict[str, str] = {}
         rest = entry.get("restored")
         if isinstance(rest, dict) and rest.get("rel_path"):
-            rec["restored_src"] = str(rest["rel_path"]).replace("\\", "/").lstrip("./")
+            rec["restored_src"] = strip_dot_slash_prefix(str(rest["rel_path"]))
         col = entry.get("colorized")
         if isinstance(col, dict) and col.get("rel_path"):
-            rec["colorized_src"] = str(col["rel_path"]).replace("\\", "/").lstrip("./")
+            rec["colorized_src"] = strip_dot_slash_prefix(str(col["rel_path"]))
         if rec:
             mapping[src] = rec
     return mapping
@@ -243,7 +243,10 @@ def build_atlas_data(
     """Extract sanitized JSON payload for the interactive HTML atlas."""
     places_coords = places_coords or {}
     updates = updates or []
-    excluded = exclude_ids or set()
+    excluded = {normalize_xref(x) for x in (exclude_ids or set())}
+    for ex_id in excluded:
+        if ex_id not in doc.by_xref or doc.by_xref[ex_id].tag != "INDI":
+            raise ValueError(f"Excluded ID {ex_id!r} not found as an INDI record in GEDCOM")
     redaction_pattern = (
         _compile_redaction_pattern(_collect_forbidden_tokens(doc, redact_living, reference_year, excluded))
         if (redact_living or excluded)
@@ -261,7 +264,7 @@ def build_atlas_data(
     for obje in doc.records_by_tag("OBJE"):
         if obje.xref:
             obje_by_xref[obje.xref] = {
-                "src": _child_value(obje, "FILE").replace("\\", "/").lstrip("./"),
+                "src": strip_dot_slash_prefix(_child_value(obje, "FILE")),
                 "title": _child_value(obje, "TITL"),
             }
 
@@ -409,7 +412,7 @@ def build_atlas_data(
     # Filter updates so living or excluded people never leak through updates_log.json
     safe_updates: list[dict[str, Any]] = []
     for u in updates:
-        u_people = set(u.get("people_ids") or [])
+        u_people = {normalize_xref(str(pid)) for pid in (u.get("people_ids") or []) if str(pid).strip()}
         if u_people & living_or_excluded:
             continue
         blob = f"{u.get('title', '')} {u.get('summary', '')}"
@@ -421,7 +424,7 @@ def build_atlas_data(
             "title": str(u.get("title") or "Update"),
             "summary": str(u.get("summary") or ""),
         }
-        media_src = str(u.get("media_src") or "").replace("\\", "/").lstrip("./")
+        media_src = strip_dot_slash_prefix(str(u.get("media_src") or ""))
         if media_src and media_src not in living_media_paths:
             safe_entry["media_src"] = media_src
         safe_updates.append(safe_entry)
@@ -439,7 +442,11 @@ def build_atlas_data(
         )
 
     timeline.sort(key=lambda item: (item["year"] is None, item["year"] or 9999, item["person_name"]))
-    restorations_map = build_restorations_map(restorations_manifest, blocked_sources=living_media_paths)
+    surviving_media_srcs = {str(m.get("src") or "").strip() for person in people for m in person.get("media") or []} | {
+        str(upd.get("media_src") or "").strip() for upd in safe_updates
+    }
+    raw_restorations_map = build_restorations_map(restorations_manifest, blocked_sources=living_media_paths)
+    restorations_map = {k: v for k, v in raw_restorations_map.items() if k in surviving_media_srcs}
 
     return {
         "edition": edition,
@@ -976,7 +983,7 @@ def main(argv: list[str] | None = None) -> int:
         places = json.loads(args.places.read_text(encoding="utf-8")) if args.places else {}
         updates = json.loads(args.updates.read_text(encoding="utf-8")) if args.updates else []
         restorations_manifest = json.loads(args.restorations.read_text(encoding="utf-8")) if args.restorations else None
-        excluded = set(args.exclude_id)
+        excluded = {normalize_xref(x) for x in args.exclude_id}
         redact_living = not args.include_living
 
         data = build_atlas_data(

@@ -697,7 +697,10 @@ def _link_family_relation(
             return next_fam_num
         if seed_sum["famc"]:
             fid = seed_sum["famc"][0]
-            if fid in by_id and not any(line.startswith(f"1 {role_tag} ") for line in by_id[fid]):
+            if fid in by_id:
+                if any(line.startswith(f"1 {role_tag} ") for line in by_id[fid]):
+                    # Parent role is already occupied; never create a duplicate second FAMC
+                    return next_fam_num
                 by_id[fid].insert(1, f"1 {role_tag} @{target_pid}@")
                 by_id[target_pid].append(f"1 FAMS @{fid}@")
                 return next_fam_num
@@ -709,7 +712,9 @@ def _link_family_relation(
 
     if rel == "spouse":
         husb, wife = (seed_pid, target_pid) if seed_sum["sex"] == "M" else (target_pid, seed_pid)
-        _, next_fam_num = _find_or_create_family(husb, wife, new_fam_recs, by_id, fam_index, next_fam_num)
+        fid, next_fam_num = _find_or_create_family(husb, wife, new_fam_recs, by_id, fam_index, next_fam_num)
+        if fid not in seed_sum["fams"]:
+            seed_sum["fams"].append(fid)
         return next_fam_num
 
     if rel == "child":
@@ -1031,6 +1036,9 @@ def run_frontier_cycle(
                     b_str, b_yr = parse_wd_time(b_claims[0]) if b_claims else (None, None)
                     d_str, _ = parse_wd_time(d_claims[0]) if d_claims else (None, None)
                     if b_yr is None and d_str is None:
+                        continue
+                    # Skip living Wikidata individuals (no death date and born within 105 years)
+                    if d_str is None and (b_yr is None or b_yr > date.today().year - 105):
                         continue
                     if rel in ("father", "mother") and not is_age_plausible(b_yr, seed_sum["birth_year"]):
                         continue

@@ -196,7 +196,7 @@ def test_multidimensional_banyan_leiden_edge_cases_and_cli_json(
     assert [a["id"] for a in out_x["ancestors"]] == ["M"]
 
 
-def test_v302_council_regressions_dna_math() -> None:
+def test_leiden_modularity_proband_and_16_state_visual_phasing() -> None:
     # 1. Single-edge modularity MUST be 0.0 (not 0.5)
     single = leiden_cluster_icw([("M1", "M2", 100.0)], resolution=1.0, min_cm=20.0)
     assert single["modularity"] == 0.0
@@ -238,7 +238,7 @@ def test_v302_council_regressions_dna_math() -> None:
     assert b_res["ranked"][1]["bf_best_vs_candidate"] > 10.0
 
 
-def test_v310_xdna_filter_direct_gedcom_ingestion(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_xdna_filter_direct_gedcom_ingestion(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.dna_triangulate import main
 
     ged = (

@@ -1,6 +1,6 @@
 {
   "name": "genealogy-research",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Global archival and genetic genealogy research skill (North America, UK/Ireland, Europe, ex-USSR, Latin America, Middle East, Asia, Africa, and diaspora) with GEDCOM 5.5.1/7.0, proof-chain auditing, probabilistic linkage, IIIF, DNA math, and privacy-safe HTML atlas.",
   "author": {
     "name": "wiltodelta",
@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "Genealogy Research",
     "shortDescription": "Archival and genetic genealogy research with GEDCOM, DNA triangulation, and HTML atlas",
-    "longDescription": "Evidence-first archival and genetic genealogy research skill covering ex-USSR, Russian Empire, Ukraine, Belarus, Moldova, Baltics, Caucasus, Central Asia, and diaspora sources. Uses GEDCOM 5.5.1 as single source of truth with Gramps XML / GEDCOM 7.0 / GEDZIP / GPKG export, living-redacted interactive HTML atlas, IBD/VCF/Y-SNP/mtDNA triangulation, relatives crowdsourcing inbox, modern OCR, and strict anti-trap verification.",
+    "longDescription": "Evidence-first global archival and genetic genealogy research skill covering North America, UK/Ireland, Europe, ex-USSR, Latin America, Middle East, Asia, Africa, and diaspora sources. Uses GEDCOM 5.5.1 as single source of truth with proof-chain auditing, probabilistic linkage, IIIF fetching, Gramps XML / GEDCOM 7.0 / GEDZIP / GPKG export, living-redacted interactive HTML atlas, advanced DNA math, relatives crowdsourcing inbox, modern OCR, and strict anti-trap verification.",
     "developerName": "wiltodelta",
     "category": "Research",
     "capabilities": ["Read", "Write"],

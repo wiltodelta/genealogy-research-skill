@@ -133,7 +133,7 @@ def test_match_score_conflicts_thresholds_and_cli_json(tmp_path: Path, capsys: p
     assert parsed["fields"]["sex"]["status"] == "conflict"
 
 
-def test_v302_council_regressions_match_score() -> None:
+def test_multilingual_slavic_hispanic_and_accept_gate() -> None:
     # 1. Identical non-Latin (Hebrew / CJK) names score positive exact match, NOT -8.77 mismatch
     heb = score_pair({"surname": "כהן", "given_name": "דוד"}, {"surname": "כהן", "given_name": "דוד"})
     assert heb["fields"]["surname"]["status"] == "exact"

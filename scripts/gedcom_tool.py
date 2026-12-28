@@ -44,6 +44,8 @@ if __package__:
         file_sha256_and_size,
         load_media_manifest_entries,
         normalize_archive_rel_path,
+        normalize_xref,
+        strip_dot_slash_prefix,
     )
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -55,6 +57,8 @@ else:
         file_sha256_and_size,
         load_media_manifest_entries,
         normalize_archive_rel_path,
+        normalize_xref,
+        strip_dot_slash_prefix,
     )
 
 log = logging.getLogger(__name__)
@@ -63,7 +67,7 @@ YEAR_RE = re.compile(r"\b(1\d{3}|20\d{2})\b")
 LINE_RE = re.compile(r"^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Za-z0-9_]+)(?:\s?(.*))?$")
 INDEP_GROUP_RE = re.compile(r"independence[-_ ]group\s*:\s*([^\s|;,]+)", re.IGNORECASE)
 EVIDENCE_STATUS_RE = re.compile(
-    r"evidence\s*:\s*(hypothesis|single-source|corroborated|strongly-corroborated|contradicted|unresolved)",
+    r"evidence\s*:\s*(hypothesis|oral-testimony|single-source|corroborated|strongly-corroborated|contradicted|unresolved)",
     re.IGNORECASE,
 )
 RESTRICTED_RESN_TOKENS = {"privacy", "confidential", "locked"}
@@ -265,11 +269,20 @@ def _event_year_bounds(record: GedcomNode, tag: str) -> tuple[int | None, int | 
     return years[0], years[0]
 
 
+_DEATH_AFFIRMATIVE_SUBTAGS = frozenset({"DATE", "PLAC", "AGE", "CAUS", "ADDR", "SOUR"})
+
+
 def _has_confirmed_death(indi: GedcomNode) -> bool:
-    """Return True if INDI has a DEAT or BURI record not explicitly marked `N`."""
+    """Return True if INDI has an affirmative DEAT or BURI assertion (not `N`, `NO DEAT`, or note-only bare DEAT)."""
+    for no_ev in indi.find_all("NO"):
+        if no_ev.value.strip().upper() == "DEAT":
+            return False
     for tag in ("DEAT", "BURI"):
         for ev in indi.find_all(tag):
-            if ev.value.strip().upper() != "N":
+            val_up = ev.value.strip().upper()
+            if val_up == "N":
+                continue
+            if val_up == "Y" or any(ch.tag in _DEATH_AFFIRMATIVE_SUBTAGS for ch in ev.children):
                 return True
     return False
 
@@ -703,13 +716,36 @@ def redact_gedcom_document(
 ) -> tuple[GedcomDocument, int]:
     """Return a deep copy of doc with living/restricted individuals, private notes, media, and submitter redacted."""
     cloned = copy.deepcopy(doc)
-    excluded = exclude_ids or set()
+    excluded = {normalize_xref(x) for x in (exclude_ids or set())}
     living_set = {
         indi.xref
         for indi in cloned.records_by_tag("INDI")
         if indi.xref and (indi.xref in excluded or is_living(indi, reference_year, cloned))
     }
     scrub_pattern = _compile_living_scrub_pattern(cloned, living_set)
+
+    # Collect OBJE xrefs linked to any living/excluded INDI or FAM with any living member BEFORE stripping
+    living_obje_xrefs: set[str] = set()
+
+    def _collect_obje_ptrs(node: GedcomNode) -> None:
+        if node.level > 0 and node.tag == "OBJE" and node.value.startswith("@") and node.value.endswith("@"):
+            living_obje_xrefs.add(node.value)
+        for ch in node.children:
+            _collect_obje_ptrs(ch)
+
+    for indi in cloned.records_by_tag("INDI"):
+        if not indi.xref or indi.xref in living_set:
+            _collect_obje_ptrs(indi)
+
+    for fam in cloned.records_by_tag("FAM"):
+        members = [c.value for c in fam.children if c.tag in {"HUSB", "WIFE", "CHIL"}]
+        if any(m in living_set for m in members):
+            _collect_obje_ptrs(fam)
+
+    def _strip_living_obje(node: GedcomNode) -> None:
+        node.children = [c for c in node.children if not (c.tag == "OBJE" and c.value in living_obje_xrefs)]
+        for c in node.children:
+            _strip_living_obje(c)
 
     redacted_count = 0
     for indi in cloned.records_by_tag("INDI"):
@@ -723,36 +759,44 @@ def redact_gedcom_document(
                 GedcomNode(level=1, tag="RESN", value="privacy"),
                 *kept_links,
             ]
+        elif living_obje_xrefs:
+            _strip_living_obje(indi)
 
     for fam in cloned.records_by_tag("FAM"):
-        husb = fam.find_first("HUSB")
-        wife = fam.find_first("WIFE")
-        if (husb and husb.value in living_set) or (wife and wife.value in living_set):
+        members = [c.value for c in fam.children if c.tag in {"HUSB", "WIFE", "CHIL"}]
+        if any(m in living_set for m in members):
             fam.children = [
                 GedcomNode(level=1, tag=c.tag, value=c.value) for c in fam.children if c.tag in {"HUSB", "WIFE", "CHIL"}
             ]
+        elif living_obje_xrefs:
+            _strip_living_obje(fam)
 
     # Redact submitter contact details (ADDR/PHON/EMAIL/WWW/FAX/NOTE)
     for subm in cloned.records_by_tag("SUBM"):
         subm.children = [GedcomNode(level=1, tag="NAME", value="Redacted Submitter")]
 
-    # Collect still-referenced top-level NOTE / OBJE pointers across surviving records
+    # Collect still-referenced top-level NOTE / OBJE / SOUR pointers across surviving records
     referenced_ptrs: set[str] = set()
 
     def _walk_refs(node: GedcomNode) -> None:
-        if node.level > 0 and node.tag in {"NOTE", "OBJE"} and node.value.startswith("@") and node.value.endswith("@"):
+        if (
+            node.level > 0
+            and node.tag in {"NOTE", "OBJE", "SOUR"}
+            and node.value.startswith("@")
+            and node.value.endswith("@")
+        ):
             referenced_ptrs.add(node.value)
         for child in node.children:
             _walk_refs(child)
 
     for rec in cloned.records:
-        if rec.tag not in {"NOTE", "OBJE"}:
+        if rec.tag not in {"NOTE", "OBJE", "SOUR"}:
             _walk_refs(rec)
 
     cloned.records = [
         rec
         for rec in cloned.records
-        if not (rec.tag in {"NOTE", "OBJE"} and rec.xref and rec.xref not in referenced_ptrs)
+        if not (rec.tag in {"NOTE", "OBJE", "SOUR"} and rec.xref and rec.xref not in referenced_ptrs)
     ]
     cloned.by_xref = {r.xref: r for r in cloned.records if r.xref}
 
@@ -1104,14 +1148,19 @@ def export_gedcom7(doc: GedcomDocument) -> str:
             val = ", ".join(tok.strip().upper() for tok in val.split(",") if tok.strip())
         if val:
             parts.append(val)
+        has_inline_val = bool(val)
         lines.append(" ".join(parts))
 
         for child in node.children:
             if child.tag == "CONC":
-                lines[-1] = lines[-1] + child.value
+                if child.value:
+                    sep = "" if has_inline_val else " "
+                    lines[-1] = lines[-1] + sep + child.value
+                    has_inline_val = True
             elif child.tag == "CONT":
                 cont_line = f"{child.level} CONT" + (f" {child.value}" if child.value else "")
                 lines.append(cont_line)
+                has_inline_val = bool(child.value)
             else:
                 emit(child)
 
@@ -1128,7 +1177,7 @@ def _referenced_media_relpaths(doc: GedcomDocument, media_dir_name: str) -> set[
 
     def _walk(node: GedcomNode) -> None:
         if node.tag == "FILE" and node.value:
-            norm = node.value.strip().replace("\\", "/").lstrip("./")
+            norm = strip_dot_slash_prefix(node.value)
             if norm.startswith(prefix):
                 norm = norm[len(prefix) :]
             if norm and ".." not in Path(norm).parts and not norm.startswith("/"):
@@ -1150,8 +1199,11 @@ def build_bundle(
     dry_run: bool = False,
     force: bool = False,
     restorations_manifest: Path | None = None,
+    reference_year: int | None = None,
 ) -> dict[str, Any]:
     """Create a portable GEDZIP 7.0 (`.gdz`) or Gramps Package (`.gpkg`) archive."""
+    if redact_living:
+        doc, _ = redact_gedcom_document(doc, reference_year=reference_year)
     resolved_out = out_path.resolve()
     media_files: list[Path] = []
     if media_dir is not None:
@@ -1177,7 +1229,7 @@ def build_bundle(
             for entry in (rest_data.get("entries") or {}).values():
                 if not isinstance(entry, dict) or str(entry.get("category") or "") in RESTORATION_BLOCKED_CATEGORIES:
                     continue
-                src_rel = str(entry.get("source_rel_path") or "").replace("\\", "/").lstrip("./")
+                src_rel = strip_dot_slash_prefix(str(entry.get("source_rel_path") or ""))
                 src_under_media = src_rel.removeprefix(f"{media_dir.name}/")
                 if src_under_media not in included_rels:
                     continue
@@ -1185,7 +1237,7 @@ def build_bundle(
                     var_obj = entry.get(variant)
                     if not isinstance(var_obj, dict) or not var_obj.get("rel_path"):
                         continue
-                    var_rel = str(var_obj["rel_path"]).replace("\\", "/").lstrip("./")
+                    var_rel = strip_dot_slash_prefix(str(var_obj["rel_path"]))
                     cand = (archive_root / var_rel).resolve()
                     if (
                         cand.is_file()
@@ -1268,7 +1320,7 @@ def record_update(
         "kind": kind,
         "title": title.strip(),
         "summary": summary.strip(),
-        "people_ids": people_ids or [],
+        "people_ids": [normalize_xref(pid) for pid in (people_ids or []) if str(pid).strip()],
         "sources": sources or [],
     }
     updated = [entry, *existing]

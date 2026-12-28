@@ -232,7 +232,7 @@ def test_pedigree_collapse_inbreeding_and_edge_cases(tmp_path: Path, capsys: pyt
     assert cal_out["formatted"] == "18 Brumaire An 8"
 
 
-def test_v302_council_regressions_proof_patch_calendars(tmp_path: Path) -> None:
+def test_proof_chain_deeper_edges_crlf_patch_and_calendars(tmp_path: Path) -> None:
     from scripts.proof_engine import (
         calculate_relationship,
         check_proof_chains,

@@ -855,7 +855,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p_vp = sub.add_parser("visual-phase", help="Viterbi HMM Visual Phasing for 3 siblings")
     p_vp.add_argument("windows_json", type=Path, help="JSON list of {pos_cm, ab, ac, bc} windows")
-    p_vp.add_argument("--recomb-prob", type=float, default=0.02)
+    p_vp.add_argument(
+        "--recomb-prob",
+        type=float,
+        default=None,
+        help="Optional fixed per-step recombination probability (default: distance-scaled Haldane)",
+    )
 
     args = parser.parse_args(argv)
     try:

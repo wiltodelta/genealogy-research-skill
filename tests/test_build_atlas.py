@@ -227,7 +227,9 @@ def test_atlas_restorations_map_lightbox_localization_and_share_site_export(tmp_
     assert not (share_dir / "media/restored/living_rel.webp").exists()
 
 
-def test_v302_focus_person_defined_and_shared_living_photo_blocked(tmp_path: Path) -> None:
+def test_focus_person_defined_exclude_id_normalized_and_shared_living_photo_blocked(tmp_path: Path) -> None:
+    import pytest
+
     from scripts.build_atlas import build_atlas_data, render_atlas_html
     from scripts.gedcom_tool import parse_gedcom
 
@@ -239,9 +241,12 @@ def test_v302_focus_person_defined_and_shared_living_photo_blocked(tmp_path: Pat
         "0 TRLR\n"
     )
     doc = parse_gedcom(ged)
-    data = build_atlas_data(doc, edition="shared", redact_living=True, reference_year=2026)
+    data = build_atlas_data(doc, edition="shared", redact_living=True, exclude_ids={"I2"}, reference_year=2026)
     grandpa = next(p for p in data["people"] if p["id"] == "@I1@")
     assert grandpa["media"] == [], "Shared photo attached to a living person must be excluded from deceased person too"
+    assert all(p["id"] != "@I2@" for p in data["people"]), "Bare exclude_id 'I2' must normalize to '@I2@'"
+    with pytest.raises(ValueError):
+        build_atlas_data(doc, edition="shared", exclude_ids={"I999"}, reference_year=2026)
     html_out = render_atlas_html(data, title="Test")
     assert "function focusPerson(" in html_out
     assert "shared_family_photo.jpg" not in html_out

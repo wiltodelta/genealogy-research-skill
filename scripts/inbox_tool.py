@@ -87,11 +87,14 @@ def archive_patch(
         raise ValueError(f"Invalid patch_id (must match [A-Za-z0-9_-]{{1,80}}): {patch_id!r}")
     pending_root = (inbox_dir / "pending").resolve()
     archived_root = (inbox_dir / "archived").resolve()
-    src = (pending_root / f"{patch_id}.json").resolve()
+    raw_src = pending_root / f"{patch_id}.json"
+    if raw_src.is_symlink():
+        raise ValueError(f"Refusing symlink in inbox pending/: {raw_src}")
+    src = raw_src.resolve()
     dst = (archived_root / f"{patch_id}.json").resolve()
     if src.parent != pending_root or dst.parent != archived_root or src == dst:
         raise ValueError(f"Path traversal or collision rejected for patch_id {patch_id!r}")
-    if not src.is_file() or src.is_symlink():
+    if not src.is_file():
         raise FileNotFoundError(f"Pending patch not found: {src}")
     if dst.exists():
         raise FileExistsError(f"Archived patch already exists: {dst}")

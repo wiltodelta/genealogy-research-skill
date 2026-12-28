@@ -106,6 +106,10 @@ _SLAVIC_STEM_ENDINGS: tuple[tuple[str, str], ...] = (
     ("skii", "sk"),
     ("skoy", "sk"),
     ("sky", "sk"),
+    ("ski", "sk"),
+    ("ska", "sk"),
+    ("cka", "ck"),
+    ("cki", "ck"),
     ("ova", "ov"),
     ("eva", "ev"),
     ("ina", "in"),
@@ -662,10 +666,19 @@ def score_pair(
         total_llr += w
         breakdown["given_name"] = {"status": status, "jw": round(jw_g, 3), "weight": round(w, 2)}
 
-    # 3. Birth year
-    by_a = rec_a.get("birth_year")
-    by_b = rec_b.get("birth_year")
-    if isinstance(by_a, int) and isinstance(by_b, int):
+    # 3. Birth year (reject bool; coerce numeric string years cleanly)
+    def _coerce_year(val: Any) -> int | None:
+        if isinstance(val, bool):
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and val.strip().isdigit():
+            return int(val.strip())
+        return None
+
+    by_a = _coerce_year(rec_a.get("birth_year"))
+    by_b = _coerce_year(rec_b.get("birth_year"))
+    if by_a is not None and by_b is not None:
         diff = abs(by_a - by_b)
         if diff == 0:
             w = _llr(0.82, 0.025)
@@ -865,6 +878,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rk.add_argument("--surname-freq", type=float, default=None)
     p_rk.add_argument("--min-llr", type=float, default=8.0)
     p_rk.add_argument("--min-margin", type=float, default=3.0)
+    p_rk.add_argument("--min-discriminators", type=int, default=2)
 
     args = parser.parse_args(argv)
     try:
@@ -894,6 +908,7 @@ def main(argv: list[str] | None = None) -> int:
                 surname_freq=args.surname_freq,
                 min_llr=args.min_llr,
                 min_margin=args.min_margin,
+                min_discriminators=args.min_discriminators,
             )
         sys.stdout.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
         return 0

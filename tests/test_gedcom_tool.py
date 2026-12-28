@@ -591,3 +591,45 @@ def test_export_json_csv_and_printable_reports_redact_living(tmp_path: Path) -> 
     book_text = book_out.read_text(encoding="utf-8")
     assert "# Family History Book" in book_text
     assert "### 2. " in book_text
+
+
+def test_bundle_redacts_internally_prunes_living_sources_and_conc_spacing(tmp_path: Path) -> None:
+    import zipfile
+
+    from scripts import strip_dot_slash_prefix
+    from scripts.gedcom_tool import build_bundle, export_gedcom7, is_living, parse_gedcom, redact_gedcom_document
+
+    # Path prefix stripper preserves '..' traversal segments and leading-dot filenames
+    assert strip_dot_slash_prefix("../../secret.jpg") == "../../secret.jpg"
+    assert strip_dot_slash_prefix("./media/.hidden.jpg") == "media/.hidden.jpg"
+
+    ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @S_LIVE@ SOUR\n1 TITL Living Hospital Record\n"
+        "0 @I1@ INDI\n1 NAME SecretPerson /Vetrov/\n1 SEX M\n1 BIRT\n2 DATE 1995\n2 SOUR @S_LIVE@\n"
+        "1 DEAT\n2 NOTE Unverified rumor only\n"
+        "0 @I2@ INDI\n1 NAME DeadAncestor /Vetrov/\n1 SEX M\n1 BIRT\n2 DATE 1890\n1 DEAT\n2 DATE 1960\n"
+        "1 NOTE\n2 CONC Hello\n"
+        "0 TRLR\n"
+    )
+    doc = parse_gedcom(ged)
+    # Note-only bare DEAT does NOT mark a 1995-born person as deceased
+    assert is_living(doc.by_xref["@I1@"], reference_year=2026, doc=doc) is True
+
+    # Redaction prunes living-only SOUR records
+    redacted, n_red = redact_gedcom_document(doc, reference_year=2026)
+    assert n_red == 1
+    assert "@S_LIVE@" not in redacted.by_xref
+
+    # CONC on empty-valued NOTE inserts a space separator
+    g7 = export_gedcom7(doc)
+    assert "1 NOTE Hello" in g7
+    assert "1 NOTEHello" not in g7
+
+    # build_bundle(..., redact_living=True) redacts doc internally even when called via Python API
+    out_gdz = tmp_path / "out.gdz"
+    build_bundle(doc, out_gdz, "gdz", redact_living=True, reference_year=2026)
+    with zipfile.ZipFile(out_gdz, "r") as zf:
+        bundled_ged = zf.read("gedcom.ged").decode("utf-8")
+    assert "SecretPerson" not in bundled_ged
+    assert "Living Hospital Record" not in bundled_ged

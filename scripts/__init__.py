@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-__version__ = "3.1.0"
+__version__ = "3.2.0"
 
 RESTORATION_BLOCKED_CATEGORIES: frozenset[str] = frozenset({"archival_document", "artwork_or_artifact"})
 
@@ -25,9 +25,28 @@ def configure_utf8_stdio() -> None:
                 reconfigure(encoding="utf-8", errors="replace")
 
 
+def normalize_xref(raw: str) -> str:
+    """Normalize a GEDCOM xref (`I4` or `@I4@`) into canonical `@I4@` form."""
+    s = raw.strip()
+    if not s:
+        raise ValueError("Empty GEDCOM xref")
+    inner = s[1:-1] if (s.startswith("@") and s.endswith("@")) else s
+    if not inner or "@" in inner or any(ch.isspace() for ch in inner):
+        raise ValueError(f"Invalid GEDCOM xref: {raw!r}")
+    return f"@{inner}@"
+
+
+def strip_dot_slash_prefix(raw_path: str) -> str:
+    """Strip leading `./` prefixes without corrupting `..` traversal segments or `.hidden` filenames."""
+    cleaned = raw_path.strip().replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    return cleaned
+
+
 def normalize_archive_rel_path(raw_path: str) -> str:
     """Normalize a manifest relative path into POSIX form, prefixing `media/` when relative to media root."""
-    cleaned = raw_path.replace("\\", "/").lstrip("./")
+    cleaned = strip_dot_slash_prefix(raw_path)
     if cleaned.startswith("photos/"):
         return f"media/{cleaned}"
     return cleaned
