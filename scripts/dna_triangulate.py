@@ -840,7 +840,10 @@ def main(argv: list[str] | None = None) -> int:
     p_lei.add_argument("--min-icw-cm", type=float, default=20.0)
 
     p_xdna = sub.add_parser("xdna-filter", help="Fibonacci X-DNA eligible ancestor filter (blocks M -> M)")
-    p_xdna.add_argument("pedigree_json", type=Path, help="JSON mapping person_id -> [father, mother, sex]")
+    p_xdna.add_argument(
+        "pedigree_json", type=Path, nargs="?", default=None, help="JSON mapping id -> [father, mother, sex]"
+    )
+    p_xdna.add_argument("--gedcom", type=Path, default=None, help="Optional GEDCOM 5.5.1 file (replaces pedigree_json)")
     p_xdna.add_argument("--root", required=True)
     p_xdna.add_argument("--max-generations", type=int, default=8)
 
@@ -933,9 +936,29 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "xdna-filter":
             from scripts.dna_advanced import xdna_eligible_ancestors
 
-            raw_ped = json.loads(args.pedigree_json.read_text(encoding="utf-8"))
-            ped = {k: (v[0], v[1], str(v[2])) for k, v in raw_ped.items()}
-            result = xdna_eligible_ancestors(ped, args.root, max_generations=args.max_generations)
+            if args.gedcom is not None:
+                from scripts.gedcom_tool import parse_gedcom, read_gedcom_text
+                from scripts.proof_engine import _norm_xref, _parent_edges
+
+                doc = parse_gedcom(read_gedcom_text(args.gedcom))
+                pedges = _parent_edges(doc, biological_only=True)
+                ped: dict[str, tuple[str | None, str | None, str]] = {}
+                for indi in doc.records_by_tag("INDI"):
+                    if not indi.xref:
+                        continue
+                    elist = pedges.get(indi.xref, [])
+                    fa = next((p for p, r, _ in elist if r == "father"), None)
+                    mo = next((p for p, r, _ in elist if r == "mother"), None)
+                    sx_node = indi.find_first("SEX")
+                    sx = sx_node.value.upper()[:1] if sx_node and sx_node.value else "U"
+                    ped[indi.xref] = (fa, mo, sx)
+                result = xdna_eligible_ancestors(ped, _norm_xref(args.root), max_generations=args.max_generations)
+            elif args.pedigree_json is not None:
+                raw_ped = json.loads(args.pedigree_json.read_text(encoding="utf-8"))
+                ped = {k: (v[0], v[1], str(v[2])) for k, v in raw_ped.items()}
+                result = xdna_eligible_ancestors(ped, args.root, max_generations=args.max_generations)
+            else:
+                raise ValueError("xdna-filter requires either pedigree_json or --gedcom <tree.ged>")
         elif args.command == "ydna-tmrca":
             from scripts.dna_advanced import ydna_tmrca
 

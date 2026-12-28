@@ -2,6 +2,17 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [3.1.0] - 2026-12-27
+
+### Added & Hardened — Crawler Safety, IIIF SSRF Guard, GEDCOM 7.0 & Executable Evals
+- **Autonomous Frontier Crawler (`scripts/frontier_crawler.py`):** Removed synthesized `1 DEAT Y` fabrication for pre-1915 births, anchored new `INDI` insertion before `0 TRLR` when no `FAM` exists, and stopped marking failed remote fetches as permanently enriched.
+- **IIIF Security & Collection Support (`scripts/iiif_fetch.py`):** Added SSRF/private-IP destination blocking on initial requests and redirects, bounded stream reads (`10 MB` manifest / `100 MB` image), HTML/JSON error-page content-type rejection, dynamic `__version__` User-Agent, and explicit IIIF v3 `Collection` manifest detection.
+- **GEDCOM Pipeline & Ergonomics (`scripts/gedcom_tool.py`, `scripts/dna_triangulate.py`, `SKILL.md`):**
+  - Made `--root` optional (auto-detected) on `check`, `questions`, and `fan`.
+  - Added `--gedcom <tree.ged>` direct ingestion to `dna_triangulate.py xdna-filter` (biological parentage only).
+  - Fixed `build_bundle` relative `--media-dir` resolution crash with `--restorations`, safe `\r\n|\r|\n` line splitting in `parse_gedcom`, multi-generation descendant inference in `is_living`, and GEDCOM 7.0 `JULIAN` dates, IANA `FORM` MIME types, and uppercase `RESN` normalization.
+- **Recursive Hygiene & Executable CLI Evals (`tests/test_evals_and_hygiene.py`):** Verified every `references/**/*.md` link recursively, verified global scope across all 5 plugin manifests, and added executable CLI golden-workflow checks for `evals/trigger_matrix.json`.
+
 ## [3.0.2] - 2026-12-27
 
 ### Fixed — Cross-Model Flagship Council P0 Audit Fixes

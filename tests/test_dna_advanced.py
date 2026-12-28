@@ -236,3 +236,21 @@ def test_v302_council_regressions_dna_math() -> None:
     assert b_res["ranked"][0]["hypothesis"] == "half_sib"
     assert b_res["ranked"][0]["bf_best_vs_candidate"] == 1.0
     assert b_res["ranked"][1]["bf_best_vs_candidate"] > 10.0
+
+
+def test_v310_xdna_filter_direct_gedcom_ingestion(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.dna_triangulate import main
+
+    ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @I1@ INDI\n1 NAME Son /V/\n1 SEX M\n1 FAMC @F1@\n"
+        "0 @I2@ INDI\n1 NAME Dad /V/\n1 SEX M\n1 FAMS @F1@\n"
+        "0 @I3@ INDI\n1 NAME Mom /V/\n1 SEX F\n1 FAMS @F1@\n"
+        "0 @F1@ FAM\n1 HUSB @I2@\n1 WIFE @I3@\n1 CHIL @I1@\n0 TRLR\n"
+    )
+    gf = tmp_path / "tree.ged"
+    gf.write_text(ged, encoding="utf-8")
+    capsys.readouterr()
+    assert main(["xdna-filter", "--gedcom", str(gf), "--root", "@I1@"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [a["id"] for a in out["ancestors"]] == ["@I3@"]

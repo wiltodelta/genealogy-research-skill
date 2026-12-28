@@ -11,9 +11,11 @@ Zero external dependencies (Python 3.11+ stdlib only).
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import logging
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -23,14 +25,62 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import configure_utf8_stdio
+    from . import __version__, configure_utf8_stdio
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from scripts import configure_utf8_stdio
+    from scripts import __version__, configure_utf8_stdio
 
 log = logging.getLogger(__name__)
 
-DEFAULT_USER_AGENT = "genealogy-research-skill/2.2 (+https://github.com/wiltodelta/genealogy-research-skill)"
+DEFAULT_USER_AGENT = f"genealogy-research-skill/{__version__} (+https://github.com/wiltodelta/genealogy-research-skill)"
+MAX_MANIFEST_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_BYTES = 100 * 1024 * 1024
+
+
+def validate_public_http_url(url: str) -> None:
+    """Block non-HTTP(S) schemes and private/loopback/link-local/reserved destinations (SSRF guard)."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Unsupported or invalid URL: {url!r}")
+    host = parsed.hostname
+    try:
+        infos = socket.getaddrinfo(
+            host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
+        )
+    except OSError as exc:
+        raise ValueError(f"Unable to resolve host {host!r}: {exc}") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise ValueError(f"Refusing to fetch non-public destination {host!r} ({ip})")
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        validate_public_http_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _read_bounded(resp: Any, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"Response exceeded safety limit of {max_bytes} bytes")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 
 INSTITUTION_PATTERNS: tuple[tuple[str, str], ...] = (
     ("gallica.bnf.fr", "BnF Gallica (France)"),
@@ -102,6 +152,32 @@ def parse_iiif_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     label = _extract_lang_text(manifest.get("label"))
     attribution = _extract_lang_text(manifest.get("attribution") or manifest.get("requiredStatement", {}).get("value"))
     rights = str(manifest.get("rights") or manifest.get("license") or "")
+
+    manifest_type = str(manifest.get("type") or manifest.get("@type") or "")
+    is_collection = "Collection" in manifest_type
+    if is_collection:
+        child_items = manifest.get("items") or manifest.get("manifests") or []
+        members = [
+            {
+                "id": str(it.get("id") or it.get("@id") or ""),
+                "label": _extract_lang_text(it.get("label")),
+                "type": str(it.get("type") or it.get("@type") or ""),
+            }
+            for it in child_items
+            if isinstance(it, dict)
+        ]
+        return {
+            "manifest_id": manifest_id,
+            "institution": detect_institution(manifest_id),
+            "presentation_version": 3 if "items" in manifest else 2,
+            "is_collection": True,
+            "label": label,
+            "attribution": attribution,
+            "rights": rights,
+            "canvas_count": 0,
+            "canvases": [],
+            "collections": members,
+        }
 
     canvases_out: list[dict[str, Any]] = []
     # IIIF Presentation v3: top-level "items"
@@ -200,10 +276,12 @@ def _safe_filename(index: int, label: str, fmt: str) -> str:
 
 
 def fetch_json(url: str, *, timeout: float = 20.0) -> dict[str, Any]:
-    """Fetch a JSON document from a remote URL with polite User-Agent."""
+    """Fetch a JSON document from a public remote URL with SSRF guard and bounded read."""
+    validate_public_http_url(url)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
     req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    with opener.open(req, timeout=timeout) as resp:
+        return json.loads(_read_bounded(resp, MAX_MANIFEST_BYTES).decode("utf-8"))
 
 
 def download_canvases(
@@ -238,9 +316,14 @@ def download_canvases(
         if not dry_run:
             if pos > 0 and delay_sec > 0:
                 time.sleep(delay_sec)
+            validate_public_http_url(url)
+            opener = urllib.request.build_opener(_SafeRedirectHandler())
             req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
-            with urllib.request.urlopen(req, timeout=30.0) as resp:
-                dest.write_bytes(resp.read())
+            with opener.open(req, timeout=30.0) as resp:
+                ctype = str(resp.headers.get("Content-Type") or "").lower()
+                if ctype.startswith(("text/html", "application/json")):
+                    raise ValueError(f"Expected image content-type from {url}, got {ctype!r}")
+                dest.write_bytes(_read_bounded(resp, MAX_IMAGE_BYTES))
             item["downloaded"] = True
             log.info("Downloaded canvas %s -> %s", canvas["index"], dest)
         planned.append(item)

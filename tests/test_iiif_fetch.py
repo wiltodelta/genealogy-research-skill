@@ -159,3 +159,28 @@ def test_iiif_pagination_direct_url_and_error_handling(tmp_path: Path, capsys: p
 
     # Missing file returns exit code 2
     assert main(["inspect", str(tmp_path / "does_not_exist.json")]) == 2
+
+
+def test_v310_ssrf_guard_and_iiif_collection() -> None:
+    from scripts.iiif_fetch import validate_public_http_url
+
+    with pytest.raises(ValueError):
+        validate_public_http_url("http://127.0.0.1/manifest.json")
+    with pytest.raises(ValueError):
+        validate_public_http_url("http://169.254.169.254/latest/meta-data/")
+    with pytest.raises(ValueError):
+        validate_public_http_url("file:///etc/passwd")
+
+    col = {
+        "@context": "http://iiif.io/api/presentation/3/context.json",
+        "id": "https://gallica.bnf.fr/iiif/ark:/12148/col/manifest.json",
+        "type": "Collection",
+        "label": {"fr": ["Registres 1790-1800"]},
+        "items": [
+            {"id": "https://gallica.bnf.fr/iiif/ark:/12148/vol1/manifest.json", "type": "Manifest", "label": "Vol 1"}
+        ],
+    }
+    parsed = parse_iiif_manifest(col)
+    assert parsed["is_collection"] is True
+    assert parsed["canvas_count"] == 0
+    assert len(parsed["collections"]) == 1

@@ -1061,8 +1061,6 @@ def run_frontier_cycle(
                         new_rec.extend(["1 BIRT", f"2 DATE {b_str}"])
                     if d_str:
                         new_rec.extend(["1 DEAT", f"2 DATE {d_str}"])
-                    elif b_yr is not None and b_yr < 1915:
-                        new_rec.append("1 DEAT Y")
                     _ensure_qid_note(new_rec, nqid)
 
                     new_indi_recs.append(new_rec)
@@ -1102,8 +1100,11 @@ def run_frontier_cycle(
             for qid in batch_qids:
                 pid = qid_to_pid.get(qid)
                 ent = batch_ents.get(qid)
-                if not pid or pid not in by_id or not ent:
+                if not pid or pid not in by_id:
                     enriched_batch.append(qid)
+                    continue
+                if not ent:
+                    # Do NOT mark failed/empty remote fetches as permanently enriched
                     continue
                 label = best_label(ent) or summaries[pid]["name"].replace("/", "")
                 targets.append((pid, qid, label, ent))
@@ -1147,7 +1148,8 @@ def run_frontier_cycle(
             return stats
 
         if new_indi_recs:
-            fam_pos = next((i for i, r in enumerate(records) if r[0].endswith(" FAM")), len(records))
+            trlr_pos = next((i for i, r in enumerate(records) if r[0].startswith("0 TRLR")), len(records))
+            fam_pos = next((i for i, r in enumerate(records) if r[0].endswith(" FAM")), trlr_pos)
             records[fam_pos:fam_pos] = new_indi_recs
         if new_fam_recs:
             trlr_pos = next((i for i, r in enumerate(records) if r[0].startswith("0 TRLR")), len(records))

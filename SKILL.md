@@ -5,7 +5,7 @@ license: MIT
 compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
-  version: "3.0.2"
+  version: "3.1.0"
   language: "en"
   reply_language: "user"
   region: "Global (North America, UK/Ireland, Western/Northern/Eastern Europe, ex-USSR/Russian Empire, Latin America, Middle East, Asia, Africa, diaspora)"
@@ -60,7 +60,7 @@ Read `references/anti-trap-verification.md` whenever interpreting a negative sea
 ## 5-Minute Zero-Friction Onboarding (4 Entry Paths)
 
 Start from whatever the user already has — deliver a concrete result in the first turn:
-1. **Have a `.ged` file?** Run `scripts/gedcom_tool.py validate`, `check --root @I1@` (weakest links by blast radius), and `fan --root @I1@ --overlay gaps` (SVG fan chart).
+1. **Have a `.ged` file?** Run `scripts/gedcom_tool.py validate`, `check` (auto-detects root, ranks weakest links by blast radius), and `fan --overlay gaps` (living-redacted SVG fan chart).
 2. **Starting from names & family stories?** Build a starter GEDCOM 5.5.1, route via `references/regions/INDEX.md`, and generate a living-safe elder interview sheet (`gedcom_tool.py questions`).
 3. **Have a scanned document or old photo?** For handwriting, apply the 2-pass diplomatic VLM prompt (`references/paleography-and-scans.md`); for portraits, classify with `scripts/restore_photos.py inventory` (blocking documents).
 4. **Have DNA matches or raw kits?** Run `scripts/dna_triangulate.py` (`icw` / `leiden-icw` / `banyan` / `xdna-filter` / `ydna-tmrca` / `visual-phase`) and cross-check shared cM with `gedcom_tool.py rel --cm`.

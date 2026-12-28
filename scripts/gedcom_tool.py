@@ -142,7 +142,7 @@ def parse_gedcom(text: str) -> GedcomDocument:
     doc = GedcomDocument()
     stack: list[GedcomNode] = []
 
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+    for line_no, raw_line in enumerate(re.split(r"\r\n|\r|\n", text), start=1):
         line = raw_line.lstrip("\ufeff").rstrip("\r\n")
         if not line.strip():
             continue
@@ -309,27 +309,36 @@ def is_living(indi: GedcomNode, reference_year: int | None = None, doc: GedcomDo
                 latest_birth += 5
             return (ref_year - latest_birth) < DEFAULT_LIVING_CUTOFF_YEARS
 
-    # 4. Historical-parent inference: if any child was born > DEFAULT_LIVING_CUTOFF_YEARS ago,
-    # the undated parent would be >122 years old and cannot be living.
-    if doc is not None:
-        for fams in indi.find_all("FAMS"):
-            fam = doc.by_xref.get(fams.value)
-            if fam is None:
+    # 4. Multi-generation historical-parent inference: if any descendant at depth d >= 1
+    # was born long enough ago that this undated ancestor would exceed the living cutoff, mark non-living.
+    if doc is not None and indi.xref:
+        q_desc: list[tuple[GedcomNode, int]] = [(indi, 0)]
+        seen_desc: set[str] = {indi.xref}
+        while q_desc:
+            cur_node, depth = q_desc.pop(0)
+            if depth >= 6:
                 continue
-            for chil_ref in fam.find_all("CHIL"):
-                child = doc.by_xref.get(chil_ref.value)
-                if child is None:
+            for fams in cur_node.find_all("FAMS"):
+                fam = doc.by_xref.get(fams.value)
+                if fam is None:
                     continue
-                for tag in ("BIRT", "CHR"):
-                    cev = child.find_first(tag)
-                    if cev is None:
+                for chil_ref in fam.find_all("CHIL"):
+                    child = doc.by_xref.get(chil_ref.value)
+                    if child is None or not child.xref or child.xref in seen_desc:
                         continue
-                    cdate = cev.find_first("DATE")
-                    if cdate is None or "AFT" in cdate.value.upper():
-                        continue
-                    cyears = extract_years(cdate.value)
-                    if cyears and (ref_year - max(cyears)) >= DEFAULT_LIVING_CUTOFF_YEARS:
-                        return False
+                    seen_desc.add(child.xref)
+                    min_desc_age = max(DEFAULT_LIVING_CUTOFF_YEARS - 15 * depth, 60)
+                    for tag in ("BIRT", "CHR"):
+                        cev = child.find_first(tag)
+                        if cev is None:
+                            continue
+                        cdate = cev.find_first("DATE")
+                        if cdate is None or "AFT" in cdate.value.upper():
+                            continue
+                        cyears = extract_years(cdate.value)
+                        if cyears and (ref_year - max(cyears)) >= min_desc_age:
+                            return False
+                    q_desc.append((child, depth + 1))
     return True
 
 
@@ -1062,6 +1071,15 @@ def export_gedcom7(doc: GedcomDocument) -> str:
             lines.append(f"2 TAG {et} https://github.com/wiltodelta/genealogy-research-skill/gedcom7/{et.lstrip('_')}")
 
     _pedi_map = {"ADOPTED": "ADOPTED", "ADOP": "ADOPTED", "FOSTER": "FOSTER", "FOST": "FOSTER", "BIRTH": "BIRTH"}
+    _mime_map = {
+        "JPG": "image/jpeg",
+        "JPEG": "image/jpeg",
+        "PNG": "image/png",
+        "WEBP": "image/webp",
+        "TIF": "image/tiff",
+        "TIFF": "image/tiff",
+        "PDF": "application/pdf",
+    }
 
     def emit(node: GedcomNode) -> None:
         if node.tag in {"HEAD", "TRLR", "CHAR", "CONC", "CONT"}:
@@ -1077,6 +1095,13 @@ def export_gedcom7(doc: GedcomDocument) -> str:
         val = node.value
         if node.tag == "PEDI" and val:
             val = _pedi_map.get(val.strip().upper(), val.strip().upper())
+        elif node.tag == "DATE" and val:
+            val = re.sub(r"@#DJULIAN@\s*", "JULIAN ", val, flags=re.IGNORECASE)
+            val = re.sub(r"@#DGREGORIAN@\s*", "", val, flags=re.IGNORECASE).strip()
+        elif node.tag == "FORM" and val and "/" not in val:
+            val = _mime_map.get(val.strip().upper(), val)
+        elif node.tag == "RESN" and val:
+            val = ", ".join(tok.strip().upper() for tok in val.split(",") if tok.strip())
         if val:
             parts.append(val)
         lines.append(" ".join(parts))
@@ -1130,6 +1155,7 @@ def build_bundle(
     resolved_out = out_path.resolve()
     media_files: list[Path] = []
     if media_dir is not None:
+        media_dir = media_dir.resolve()
         if not media_dir.is_dir():
             raise ValueError(f"Media directory not found: {media_dir}")
         allowed_rels = _referenced_media_relpaths(doc, media_dir.name) if redact_living else None
@@ -1629,12 +1655,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p_chk = sub.add_parser("check", help="Grade ancestor proof chains and rank weakest links by blast radius")
     p_chk.add_argument("gedcom", type=Path)
-    p_chk.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
+    p_chk.add_argument("--root", default=None, help="Root individual xref (auto-detected if omitted)")
     p_chk.add_argument("--max-generations", type=int, default=10)
 
     p_q = sub.add_parser("questions", help="Generate living-safe relative interview questions from GEDCOM gaps")
     p_q.add_argument("gedcom", type=Path)
-    p_q.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
+    p_q.add_argument("--root", default=None, help="Root individual xref (auto-detected if omitted)")
     p_q.add_argument("--max-generations", type=int, default=6)
     p_q.add_argument("--reference-year", type=int, default=None)
     p_q.add_argument("--out", type=Path, default=None)
@@ -1659,7 +1685,7 @@ def main(argv: list[str] | None = None) -> int:
         "fan", help="Render a self-contained SVG Ancestor Fan Chart with proof/X-DNA/collapse overlays"
     )
     p_fan.add_argument("gedcom", type=Path)
-    p_fan.add_argument("--root", required=True, help="Root individual xref (e.g. @I1@ or I1)")
+    p_fan.add_argument("--root", default=None, help="Root individual xref (auto-detected if omitted)")
     p_fan.add_argument("--generations", type=int, default=5)
     p_fan.add_argument("--overlay", choices=["gaps", "xdna", "collapse"], default="gaps")
     p_fan.add_argument("--include-living", action="store_true", help="Disable default living-person redaction")
@@ -1831,11 +1857,24 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
             return 0
 
+        def _resolve_root(doc_obj: GedcomDocument, raw_root: str | None) -> str:
+            if raw_root:
+                return raw_root
+            if "@I1@" in doc_obj.by_xref and doc_obj.by_xref["@I1@"].tag == "INDI":
+                return "@I1@"
+            indis = doc_obj.records_by_tag("INDI")
+            with_famc = next((i.xref for i in indis if i.xref and i.find_first("FAMC") is not None), None)
+            if with_famc:
+                return with_famc
+            if indis and indis[0].xref:
+                return indis[0].xref
+            raise ValueError("No INDI records found in GEDCOM to auto-select root.")
+
         if args.command == "check":
             from scripts.proof_engine import check_proof_chains
 
             doc = parse_gedcom(read_gedcom_text(args.gedcom))
-            report = check_proof_chains(doc, args.root, max_generations=args.max_generations)
+            report = check_proof_chains(doc, _resolve_root(doc, args.root), max_generations=args.max_generations)
             sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             return 0
 
@@ -1844,7 +1883,10 @@ def main(argv: list[str] | None = None) -> int:
 
             doc = parse_gedcom(read_gedcom_text(args.gedcom))
             md = generate_relative_questions(
-                doc, args.root, max_generations=args.max_generations, reference_year=args.reference_year
+                doc,
+                _resolve_root(doc, args.root),
+                max_generations=args.max_generations,
+                reference_year=args.reference_year,
             )
             if args.out and not args.dry_run:
                 _safe_write_output(args.out, md, args.gedcom, args.force)
@@ -1883,7 +1925,7 @@ def main(argv: list[str] | None = None) -> int:
             doc = parse_gedcom(read_gedcom_text(args.gedcom))
             svg = render_fan_chart_svg(
                 doc,
-                args.root,
+                _resolve_root(doc, args.root),
                 generations=args.generations,
                 overlay=args.overlay,
                 include_living=args.include_living,

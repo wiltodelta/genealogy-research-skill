@@ -101,3 +101,36 @@ def test_v3_progressive_disclosure_and_eval_suites() -> None:
     assert len(traps["traps"]) >= 5
     for t in traps["traps"]:
         assert t["must_do"] and t["must_not_do"]
+
+
+def test_v310_recursive_links_global_manifests_and_executable_cli_evals(tmp_path: Path) -> None:
+    from scripts.dna_triangulate import main as dna_main
+    from scripts.gedcom_tool import main as ged_main
+    from scripts.match_score import main as match_main
+
+    # 1. Every references/**/*.md link inside SKILL.md and references/**/*.md must exist on disk
+    link_re = re.compile(r"`(references/[a-z0-9_/\-]+\.md)`")
+    for md_path in [ROOT / "SKILL.md", *sorted((ROOT / "references").rglob("*.md"))]:
+        text = md_path.read_text(encoding="utf-8")
+        for ref in link_re.findall(text):
+            assert (ROOT / ref).is_file(), f"Broken link {ref!r} in {md_path.relative_to(ROOT)}"
+
+    # 2. All 5 plugin manifests advertise Global scope
+    for mrel in (
+        ".claude-plugin/plugin.json",
+        ".claude-plugin/marketplace.json",
+        ".codex-plugin/plugin.json",
+        ".cursor-plugin/plugin.json",
+        "gemini-extension.json",
+    ):
+        txt = (ROOT / mrel).read_text(encoding="utf-8")
+        assert "Global" in txt, f"Manifest {mrel} missing Global scope description"
+
+    # 3. Executable CLI golden-workflow checks matching evals/trigger_matrix.json
+    sample_ged = ROOT / "tests" / "fixtures" / "sample_family.ged"
+    assert ged_main(["check", str(sample_ged)]) == 0  # auto-detected root
+    assert ged_main(["fan", str(sample_ged), "--overlay", "gaps", "--out", str(tmp_path / "f.svg")]) == 0
+    assert ged_main(["calendar", "18 Brumaire An 8", "--to", "gregorian"]) == 0
+    assert ged_main(["calendar", "תרפ״ג", "--to", "hebrew-gematria"]) == 0
+    assert dna_main(["ydna-tmrca", "--snps-a", "3", "--snps-b", "5", "--preset", "bigy700"]) == 0
+    assert match_main(["phonetic", "Schwartz"]) == 0
