@@ -1,0 +1,17 @@
+{
+  "Downe, Kent, England": {"lat": 51.3312, "lon": 0.0532},
+  "Cambridge, Cambridgeshire, England": {"lat": 52.2053, "lon": 0.1218},
+  "Shrewsbury, Shropshire, England": {"lat": 52.7073, "lon": -2.7553},
+  "Maer, Staffordshire, England": {"lat": 52.9467, "lon": -2.3133},
+  "Lichfield, Staffordshire, England": {"lat": 52.6835, "lon": -1.8265},
+  "Etruria, Staffordshire, England": {"lat": 53.0258, "lon": -2.1994},
+  "Burslem, Staffordshire, England": {"lat": 53.0453, "lon": -2.2008},
+  "Astbury, Cheshire, England": {"lat": 53.1492, "lon": -2.2375},
+  "Barlaston, Staffordshire, England": {"lat": 52.9439, "lon": -2.1592},
+  "Elston, Nottinghamshire, England": {"lat": 53.0269, "lon": -0.8644},
+  "Breadsall, Derbyshire, England": {"lat": 52.9567, "lon": -1.4447},
+  "Cresselly, Pembrokeshire, Wales": {"lat": 51.7206, "lon": -4.8194},
+  "London, Middlesex, England": {"lat": 51.5074, "lon": -0.1278},
+  "Sedbergh, Yorkshire, England": {"lat": 54.3236, "lon": -2.5269},
+  "Forest Row, Sussex, England": {"lat": 51.0964, "lon": 0.0322}
+}
