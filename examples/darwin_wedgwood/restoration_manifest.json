@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "default_view": "restored",
+  "entries": {
+    "M2": {
+      "rin": "M2",
+      "category": "family_historical_photo",
+      "source_rel_path": "media/charles_darwin.webp",
+      "restored": {
+        "rel_path": "media/charles_darwin_restored.webp"
+      }
+    }
+  }
+}

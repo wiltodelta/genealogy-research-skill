@@ -3,52 +3,188 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:;">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%231f3347'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%231b4965'/></svg>">
 <title>Vetrov Family Atlas (Living-Person Privacy Demo)</title>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: #1b2430; background: #f7f8fa; }
-  header { background: #1f3347; color: #fff; padding: 1rem 1.5rem; }
-  header h1 { margin: 0 0 0.25rem; font-size: 1.4rem; }
-  header p { margin: 0; opacity: 0.85; font-size: 0.9rem; }
-  nav { display: flex; gap: 0.5rem; padding: 0.75rem 1.5rem; background: #fff; border-bottom: 1px solid #d9e0e7; }
-  nav button { border: 1px solid #c5cfd8; background: #fff; padding: 0.45rem 0.9rem; border-radius: 6px; cursor: pointer; }
-  nav button.active { background: #1f3347; color: #fff; border-color: #1f3347; }
-  main { max-width: 1024px; margin: 1.25rem auto; padding: 0 1.25rem 2rem; }
-  section.panel { display: none; background: #fff; border: 1px solid #d9e0e7; border-radius: 8px; padding: 1rem 1.25rem; }
+  :root {
+    color-scheme: light;
+    --paper: #F6F5F0;
+    --surface: #FFFFFF;
+    --surface-2: #EDEBE4;
+    --surface-3: #E2DFD5;
+    --ink: #182026;
+    --ink-2: #3C4954;
+    --ink-3: #5A6975;
+    --line: #D4D0C5;
+    --line-strong: #94A0AB;
+    --accent: #1B4965;
+    --accent-hover: #13354B;
+    --accent-on: #FFFFFF;
+    --accent-soft: #E5EFF6;
+    --proved: #0F766E;
+    --single: #B45309;
+    --collapse: #7C3AED;
+    --collapse-soft: #F3EEFF;
+    --vet-bg: #F8E7E5;
+    --vet-ink: #7D2420;
+    --canvas-dot: #D5D1C7;
+    --band-line: rgba(148, 160, 171, 0.36);
+    --band-bg: rgba(246, 245, 240, 0.94);
+    --float-bg: rgba(255, 255, 255, 0.92);
+    --edge: #7E8E9E;
+    --edge-spouse: #6B7885;
+    --shadow-sm: 0 1px 3px rgba(24, 32, 38, 0.06);
+    --shadow-md: 0 4px 14px rgba(24, 32, 38, 0.11);
+    --map-ocean: #E6EFF4;
+    --map-grid: rgba(27, 73, 101, 0.10);
+    --font-serif: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --paper: #13171B;
+      --surface: #1B2127;
+      --surface-2: #242C34;
+      --surface-3: #2E3843;
+      --ink: #EDEAE2;
+      --ink-2: #BCC6D0;
+      --ink-3: #95A3B0;
+      --line: #323D48;
+      --line-strong: #536373;
+      --accent: #73B3DC;
+      --accent-hover: #8FC4E6;
+      --accent-on: #0E1821;
+      --accent-soft: rgba(115, 179, 220, 0.16);
+      --proved: #34D399;
+      --single: #F59E0B;
+      --collapse: #A78BFA;
+      --collapse-soft: rgba(167, 139, 250, 0.16);
+      --vet-bg: #3D2120;
+      --vet-ink: #F5ABA6;
+      --canvas-dot: #2A343E;
+      --band-line: rgba(130, 146, 162, 0.28);
+      --band-bg: rgba(19, 23, 27, 0.92);
+      --float-bg: rgba(27, 33, 39, 0.92);
+      --edge: #6E7E8E;
+      --edge-spouse: #8394A4;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.34);
+      --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
+      --map-ocean: #101A23;
+      --map-grid: rgba(115, 179, 220, 0.09);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; min-height: 100%; background: var(--paper); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.48; -webkit-font-smoothing: antialiased; }
+  header { background: var(--surface); border-bottom: 1px solid var(--line); padding: 0.75rem 1.25rem; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1.25rem; }
+  header h1 { margin: 0; font-family: var(--font-serif); font-size: 1.25rem; font-weight: 700; color: var(--ink); }
+  header p { margin: 0; color: var(--ink-3); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+  nav { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.5rem 1.25rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+  nav button { border: 1px solid transparent; background: transparent; color: var(--ink-2); padding: 0.38rem 0.78rem; border-radius: 6px; cursor: pointer; font-size: 0.86rem; font-weight: 500; }
+  nav button:hover { background: var(--surface-2); color: var(--ink); }
+  nav button.active { background: var(--accent); color: var(--accent-on); border-color: var(--accent); }
+  main { max-width: 1440px; margin: 0 auto; padding: 0.85rem 1rem 1.5rem; }
+  section.panel { display: none; }
   section.panel.active { display: block; }
-  input.search { width: 100%; max-width: 380px; padding: 0.5rem 0.75rem; margin-bottom: 1rem; border: 1px solid #c5cfd8; border-radius: 6px; }
-  .card { border-top: 1px solid #eef1f5; padding: 0.75rem 0; }
-  .card.highlight { background: #f0f6fc; padding: 0.75rem; border-radius: 6px; }
+  .panel-surface { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; box-shadow: var(--shadow-sm); }
+  /* Visual Tree + Docked Dossier Workspace */
+  .tree-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 0.85rem; align-items: stretch; }
+  .tree-stage { position: relative; min-height: 540px; height: calc(100vh - 150px); max-height: 760px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background-color: var(--paper); background-image: radial-gradient(var(--canvas-dot) 0.95px, transparent 0.95px); background-size: 24px 24px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; }
+  .tree-viewport { position: relative; flex: 1; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
+  .tree-viewport.dragging { cursor: grabbing; }
+  .tree-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+  .gen-band { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--band-line); pointer-events: none; }
+  .gen-band-label { position: absolute; left: 14px; top: -11px; font-size: 11px; font-weight: 600; color: var(--ink-3); background: var(--band-bg); padding: 0 7px; border-radius: 3px; font-variant-numeric: tabular-nums; }
+  .tree-edges { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+  .edge-path { fill: none; stroke: var(--edge); stroke-width: 1.7px; transition: stroke 140ms ease, opacity 140ms ease; }
+  .edge-path.proved { stroke: var(--proved); }
+  .edge-path.single { stroke: var(--single); stroke-dasharray: 5 3; }
+  .edge-path.spouse-link { stroke: var(--edge-spouse); stroke-dasharray: 4 3; stroke-width: 1.5px; }
+  .edge-path.edge-active { stroke: var(--accent); stroke-width: 2.7px; opacity: 1; }
+  .tree-edges.has-selection .edge-path:not(.edge-active) { opacity: 0.28; }
+  .marr-pill { font-size: 10px; fill: var(--ink-3); font-weight: 600; }
+  .tree-node { position: absolute; width: 214px; min-height: 82px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 7px 9px; display: flex; align-items: flex-start; gap: 9px; cursor: pointer; box-shadow: var(--shadow-sm); text-align: left; color: var(--ink); font-family: var(--font-sans); transition: border-color 130ms ease, box-shadow 130ms ease, transform 120ms ease; }
+  .tree-node:hover { border-color: var(--accent); box-shadow: var(--shadow-md); }
+  .tree-node.selected { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: var(--shadow-md); }
+  .tree-node.lineage-collapse { border-left-color: var(--collapse); }
+  .tree-node.lineage-living { border-left-color: var(--line-strong); }
+  .node-avatar { width: 46px; height: 54px; border-radius: 5px; object-fit: cover; object-position: center 18%; background: var(--surface-2); flex-shrink: 0; border: 1px solid var(--line); }
+  .node-monogram { width: 46px; height: 54px; border-radius: 5px; background: var(--surface-2); color: var(--ink-2); display: flex; align-items: center; justify-content: center; font-family: var(--font-serif); font-weight: 700; font-size: 15px; flex-shrink: 0; border: 1px solid var(--line); }
+  .node-body { min-width: 0; flex: 1; }
+  .node-name { font-family: var(--font-serif); font-size: 13.5px; font-weight: 700; line-height: 1.2; color: var(--ink); margin: 0 0 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .node-dates { font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .node-place { font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .node-badges { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+  .mini-badge { font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 3px; line-height: 1.35; background: var(--surface-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .mini-badge.collapse { background: var(--collapse-soft); color: var(--collapse); }
+  .mini-badge.vet { background: var(--vet-bg); color: var(--vet-ink); }
+  .mini-badge.restored { background: var(--accent-soft); color: var(--accent); }
+  .canvas-float-controls { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; background: var(--float-bg); border: 1px solid var(--line); padding: 4px; border-radius: 8px; box-shadow: var(--shadow-md); z-index: 4; }
+  .canvas-float-controls button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 5px; padding: 3px 8px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .canvas-float-controls button:hover { border-color: var(--accent); color: var(--accent); }
+  .zoom-pct { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; min-width: 36px; text-align: center; }
+  .tree-legend { position: absolute; left: 12px; bottom: 12px; background: var(--float-bg); border: 1px solid var(--line); padding: 5px 10px; border-radius: 8px; font-size: 11px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; box-shadow: var(--shadow-sm); z-index: 4; max-width: calc(100% - 190px); }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .legend-swatch.proved { background: var(--proved); }
+  .legend-swatch.single { border-top: 2px dashed var(--single); height: 0; }
+  .legend-swatch.collapse { width: 9px; height: 9px; border-radius: 2px; background: var(--collapse); }
+  /* Docked Person Dossier */
+  .dossier-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.05rem; box-shadow: var(--shadow-sm); overflow-y: auto; max-height: 760px; display: flex; flex-direction: column; gap: 0.75rem; }
+  .dossier-head { display: flex; gap: 0.8rem; align-items: flex-start; }
+  .dossier-portrait { width: 78px; height: 94px; border-radius: 7px; object-fit: cover; object-position: center 18%; border: 1px solid var(--line); cursor: pointer; flex-shrink: 0; background: var(--surface-2); }
+  .dossier-monogram { width: 78px; height: 94px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); display: flex; align-items: center; justify-content: center; font-family: var(--font-serif); font-size: 1.55rem; font-weight: 700; flex-shrink: 0; }
+  .dossier-title { font-family: var(--font-serif); font-size: 1.15rem; font-weight: 700; margin: 0 0 0.25rem; line-height: 1.22; color: var(--ink); }
+  .dossier-section { border-top: 1px solid var(--line); padding-top: 0.65rem; }
+  .dossier-section h3 { margin: 0 0 0.4rem; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); }
+  .dossier-sources { margin: 0; padding-left: 1.05rem; font-size: 0.82rem; color: var(--ink-2); display: flex; flex-direction: column; gap: 0.35rem; }
+  .rel-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .rel-link { background: var(--surface-2); border: 1px solid var(--line); color: var(--accent); border-radius: 6px; padding: 0.22rem 0.55rem; cursor: pointer; font: 500 0.82rem/1.35 var(--font-sans); text-decoration: none; }
+  .rel-link:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .rel-link.proof-solid { border-bottom: 2px solid var(--proved); }
+  .rel-link.proof-dashed { border-bottom: 2px dashed var(--single); }
+  /* Directory, Gallery, Map, Timeline, Updates */
+  input.search { width: 100%; max-width: 380px; padding: 0.48rem 0.75rem; margin-bottom: 0.9rem; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 0.9rem; }
+  .card { border-top: 1px solid var(--line); padding: 0.75rem 0; }
+  .card:first-child { border-top: none; padding-top: 0.15rem; }
+  .card.highlight { background: var(--accent-soft); padding: 0.75rem; border-radius: 7px; border-top: none; }
   .card-head { display: flex; align-items: center; gap: 0.75rem; }
-  .avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 1px solid #d9e0e7; cursor: pointer; flex-shrink: 0; }
-  .avatar-sm { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; border: 1px solid #d9e0e7; cursor: pointer; vertical-align: middle; margin-right: 0.35rem; }
-  .gallery { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
-  .thumb-btn { position: relative; border: 1px solid #d9e0e7; border-radius: 6px; padding: 0; background: #fff; cursor: pointer; overflow: hidden; }
-  .thumb-btn img { display: block; width: 72px; height: 72px; object-fit: cover; }
-  .thumb-badge { position: absolute; bottom: 2px; left: 2px; right: 2px; background: rgba(31,51,71,0.85); color: #fff; font-size: 0.65rem; padding: 1px 3px; border-radius: 3px; text-align: center; }
-  .muted { color: #5c6b7a; font-size: 0.9rem; margin-top: 0.2rem; }
-  .badge { display: inline-block; background: #e8eef5; color: #1f3347; border-radius: 4px; padding: 0.1rem 0.45rem; font-size: 0.8rem; margin-left: 0.35rem; }
+  .avatar { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; object-position: center 18%; border: 1px solid var(--line); cursor: pointer; flex-shrink: 0; }
+  .avatar-sm { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; object-position: center 18%; border: 1px solid var(--line); cursor: pointer; vertical-align: middle; margin-right: 0.35rem; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.45rem; }
+  .thumb-btn { position: relative; border: 1px solid var(--line); border-radius: 6px; padding: 0; background: var(--surface); cursor: pointer; overflow: hidden; }
+  .thumb-btn img { display: block; width: 72px; height: 84px; object-fit: cover; object-position: center 18%; }
+  .thumb-badge { position: absolute; bottom: 2px; left: 2px; right: 2px; background: rgba(24, 32, 38, 0.86); color: #fff; font-size: 0.65rem; padding: 1px 3px; border-radius: 3px; text-align: center; }
+  .muted { color: var(--ink-3); font-size: 0.86rem; margin-top: 0.2rem; }
+  .badge { display: inline-block; background: var(--surface-2); color: var(--ink-2); border-radius: 4px; padding: 0.1rem 0.45rem; font-size: 0.78rem; margin-left: 0.35rem; font-variant-numeric: tabular-nums; }
   .badge-c2pa { display: inline-block; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 4px; padding: 0.15rem 0.5rem; font-size: 0.78rem; }
   .badge-c2pa.orig { background: #ecfdf5; color: #065f46; border-color: #10b981; }
-  .rel-link { background: none; border: none; color: #1d5b96; text-decoration: underline; cursor: pointer; padding: 0 0.25rem 0 0; font: inherit; }
-  .rel-link.proof-solid { border-bottom: 2px solid #059669; text-decoration: none; }
-  .rel-link.proof-dashed { border-bottom: 2px dashed #d97706; text-decoration: none; }
-  svg.map { width: 100%; height: 320px; background: #f0f4f8; border: 1px solid #d9e0e7; border-radius: 6px; }
-  .lightbox { position: fixed; inset: 0; background: rgba(15, 23, 34, 0.85); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
+  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 0.95rem; }
+  .photo-card { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow-sm); transition: box-shadow 130ms ease, border-color 130ms ease; }
+  .photo-card:hover { border-color: var(--accent); box-shadow: var(--shadow-md); }
+  .photo-card img { width: 100%; height: 210px; object-fit: cover; object-position: center 18%; cursor: pointer; display: block; background: var(--surface-2); }
+  .photo-card-body { padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.2rem; }
+  .photo-card-name { font-family: var(--font-serif); font-weight: 700; font-size: 0.96rem; background: none; border: none; padding: 0; text-align: left; color: var(--ink); cursor: pointer; }
+  .photo-card-name:hover { color: var(--accent); text-decoration: underline; }
+  svg.map { width: 100%; height: 360px; background: var(--map-ocean); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 0.85rem; }
+  /* Lightbox */
+  .lightbox { position: fixed; inset: 0; background: rgba(15, 23, 34, 0.86); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
   .lightbox.open { display: flex; }
-  .lightbox-box { background: #fff; border-radius: 10px; max-width: 90vw; max-height: 90vh; padding: 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.65rem; }
-  .lightbox-box img { max-width: 82vw; max-height: 68vh; border-radius: 4px; object-fit: contain; }
+  .lightbox-box { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; max-width: 90vw; max-height: 92vh; padding: 1rem 1.15rem; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+  .lightbox-box img { max-width: 82vw; max-height: 64vh; border-radius: 5px; object-fit: contain; }
   .lightbox-top { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-  .segmented { display: inline-flex; border: 1px solid #c5cfd8; border-radius: 6px; overflow: hidden; }
-  .segmented button { border: none; background: #fff; padding: 0.35rem 0.75rem; cursor: pointer; font-size: 0.85rem; }
-  .segmented button.active { background: #1f3347; color: #fff; }
-  .disclaimer { font-size: 0.78rem; color: #5c6b7a; background: #f0f4f8; border-radius: 4px; padding: 0.25rem 0.55rem; }
-  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.9rem; }
-  .photo-card { background: #fff; border: 1px solid #d9e1e8; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
-  .photo-card img { width: 100%; height: 190px; object-fit: cover; cursor: pointer; display: block; }
-  .photo-card-body { padding: 0.55rem 0.7rem; display: flex; flex-direction: column; gap: 0.2rem; }
-  .photo-card-name { font-weight: 600; font-size: 0.9rem; background: none; border: none; padding: 0; text-align: left; color: #1f3347; cursor: pointer; }
+  .lightbox-top button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 6px; padding: 0.3rem 0.7rem; cursor: pointer; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .segmented button { border: none; background: var(--surface); color: var(--ink-2); padding: 0.35rem 0.8rem; cursor: pointer; font-size: 0.85rem; font-weight: 500; }
+  .segmented button.active { background: var(--accent); color: var(--accent-on); }
+  .disclaimer { font-size: 0.78rem; color: var(--ink-3); background: var(--surface-2); border-radius: 4px; padding: 0.25rem 0.6rem; }
+  @media (max-width: 920px) {
+    .tree-workspace { grid-template-columns: 1fr; }
+    .tree-stage { height: 480px; min-height: 400px; }
+    .dossier-panel { max-height: none; }
+  }
 </style>
 </head>
 <body>
@@ -57,30 +193,66 @@
   <p id="summary-line"></p>
 </header>
 <nav>
-  <button class="active" data-tab="tree">Tree &amp; Directory</button>
+  <button class="active" data-tab="tree">Family Tree</button>
   <button data-tab="gallery">Photo Gallery</button>
+  <button data-tab="directory">Directory</button>
   <button data-tab="map">Place Map</button>
-  <button data-tab="timeline">Military &amp; Repression Timeline</button>
-  <button data-tab="updates">Updates Feed</button>
+  <button data-tab="timeline">Timeline</button>
+  <button data-tab="updates">Updates</button>
 </nav>
 <main>
   <section id="panel-tree" class="panel active">
-    <input id="search-box" class="search" type="search" placeholder="Filter people by name or place...">
-    <div id="people-list"></div>
+    <div class="tree-workspace">
+      <div class="tree-stage">
+        <div id="tree-viewport" class="tree-viewport">
+          <div id="tree-world" class="tree-world">
+            <div id="tree-bands"></div>
+            <svg id="tree-edges" class="tree-edges"></svg>
+            <div id="tree-nodes"></div>
+          </div>
+        </div>
+        <div class="tree-legend" id="tree-legend">
+          <span class="legend-item"><span class="legend-swatch proved"></span>Proved (2+ sources)</span>
+          <span class="legend-item"><span class="legend-swatch single"></span>Single-source</span>
+          <span class="legend-item"><span class="legend-swatch collapse"></span>Shared ancestor</span>
+        </div>
+        <div class="canvas-float-controls">
+          <button type="button" id="zoom-out" aria-label="Zoom out">-</button>
+          <span id="zoom-pct" class="zoom-pct">100%</span>
+          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+          <button type="button" id="zoom-fit">Fit</button>
+        </div>
+      </div>
+      <aside id="dossier-panel" class="dossier-panel" aria-label="Selected person dossier"></aside>
+    </div>
   </section>
   <section id="panel-gallery" class="panel">
-    <input id="gallery-search" class="search" type="search" placeholder="Filter photo gallery by name...">
-    <div id="photo-gallery-grid" class="photo-grid"></div>
+    <div class="panel-surface">
+      <input id="gallery-search" class="search" type="search" placeholder="Filter photo gallery by name...">
+      <div id="photo-gallery-grid" class="photo-grid"></div>
+    </div>
+  </section>
+  <section id="panel-directory" class="panel">
+    <div class="panel-surface">
+      <input id="search-box" class="search" type="search" placeholder="Filter people by name or place...">
+      <div id="people-list"></div>
+    </div>
   </section>
   <section id="panel-map" class="panel">
-    <svg id="place-map" class="map" viewBox="0 0 600 300"></svg>
-    <div id="place-list"></div>
+    <div class="panel-surface">
+      <svg id="place-map" class="map" viewBox="0 0 680 340"></svg>
+      <div id="place-list"></div>
+    </div>
   </section>
   <section id="panel-timeline" class="panel">
-    <div id="timeline-list"></div>
+    <div class="panel-surface">
+      <div id="timeline-list"></div>
+    </div>
   </section>
   <section id="panel-updates" class="panel">
-    <div id="updates-list"></div>
+    <div class="panel-surface">
+      <div id="updates-list"></div>
+    </div>
   </section>
 </main>
 <div id="photo-lightbox" class="lightbox" role="dialog" aria-modal="true">
@@ -101,6 +273,7 @@ const DATA = JSON.parse(document.getElementById("atlas-data").textContent);
 const PEOPLE_BY_ID = Object.fromEntries(DATA.people.map(p => [p.id, p]));
 const FAM_BY_ID = Object.fromEntries(DATA.families.map(f => [f.id, f]));
 const RESTORATIONS = DATA.restorations || {};
+const SVG_NS = "http://www.w3.org/2000/svg";
 const UI_STRINGS = DATA.lang === "ru"
   ? {
       original: "Оригинал",
@@ -118,7 +291,7 @@ const UI_STRINGS = DATA.lang === "ru"
       badgeBoth: "Restored · Color",
       badgeRestored: "Restored",
       badgeColor: "Color",
-      disclaimer: "Restored derivative — canonical original is preserved and accessible on click."
+      disclaimer: "Restored derivative - canonical original is preserved and accessible on click."
     };
 let FOCUSED_ID = null;
 
@@ -138,6 +311,92 @@ function restorationBadgeText(src) {
   return "";
 }
 
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function svgEl(tag, attrs, text) {
+  const node = document.createElementNS(SVG_NS, tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  }
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function personNameButton(pid, label) {
+  const btn = el("button", "photo-card-name", label);
+  btn.type = "button";
+  btn.addEventListener("click", () => focusPerson(pid));
+  return btn;
+}
+
+function shortPlace(place) {
+  if (!place) return "";
+  return place.split(",").slice(0, 2).map(s => s.trim()).filter(Boolean).join(", ");
+}
+
+function monogramOf(person) {
+  if (person.living) return "L";
+  const parts = (person.name || "?").split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+const REL_BY_ID = Object.fromEntries(DATA.people.map(p => {
+  const parents = [];
+  (p.famc || []).forEach(fid => {
+    const fam = FAM_BY_ID[fid];
+    if (fam) {
+      if (fam.husb && PEOPLE_BY_ID[fam.husb]) parents.push(fam.husb);
+      if (fam.wife && PEOPLE_BY_ID[fam.wife]) parents.push(fam.wife);
+    }
+  });
+  const spouses = [];
+  const children = [];
+  (p.fams || []).forEach(fid => {
+    const fam = FAM_BY_ID[fid];
+    if (fam) {
+      if (fam.husb && fam.husb !== p.id && PEOPLE_BY_ID[fam.husb]) spouses.push(fam.husb);
+      if (fam.wife && fam.wife !== p.id && PEOPLE_BY_ID[fam.wife]) spouses.push(fam.wife);
+      (fam.children || []).forEach(cid => {
+        if (PEOPLE_BY_ID[cid]) children.push(cid);
+      });
+    }
+  });
+  return [p.id, {
+    parents: [...new Set(parents)],
+    spouses: [...new Set(spouses)],
+    children: [...new Set(children)],
+  }];
+}));
+
+// Detect shared pedigree-collapse ancestors (reachable via >1 distinct ancestor paths from any person)
+const SHARED_ANCESTORS = new Set();
+(function detectPedigreeCollapse() {
+  DATA.people.forEach(root => {
+    const pathCounts = new Map();
+    function walk(pid, depth) {
+      if (depth > 8) return;
+      for (const parId of REL_BY_ID[pid].parents) {
+        const c = (pathCounts.get(parId) || 0) + 1;
+        pathCounts.set(parId, c);
+        if (c >= 2) {
+          SHARED_ANCESTORS.add(parId);
+          continue;
+        }
+        walk(parId, depth + 1);
+      }
+    }
+    walk(root.id, 0);
+  });
+})();
+
+const TIMELINE_PEOPLE = new Set(DATA.timeline.map(t => t.person_id));
+
 const lightboxEl = document.getElementById("photo-lightbox");
 const lightboxImg = document.getElementById("lightbox-img");
 const lightboxTitle = document.getElementById("lightbox-title");
@@ -149,7 +408,7 @@ function setProvenanceBadge(isAi) {
   if (!lightboxProvenance) return;
   if (isAi) {
     lightboxProvenance.className = "badge-c2pa";
-    lightboxProvenance.textContent = "C2PA: compositeWithTrainedAlgorithmicMedia (AI interpretive copy; do not use for facial comparison)";
+    lightboxProvenance.textContent = "C2PA: compositeWithTrainedAlgorithmicMedia (AI/restored interpretive copy; do not use for facial comparison)";
   } else {
     lightboxProvenance.className = "badge-c2pa orig";
     lightboxProvenance.textContent = "FADGI/C2PA: Archival scan (unaltered master)";
@@ -204,34 +463,511 @@ lightboxEl.addEventListener("click", e => {
   if (e.target === lightboxEl) lightboxEl.classList.remove("open");
 });
 
+const portraitCount = DATA.people.filter(p => !p.living && p.media && p.media.length).length;
 document.getElementById("summary-line").textContent =
-  `${DATA.people.length} individuals | ${DATA.families.length} families | ${DATA.places.length} places | Edition: ${DATA.edition} | Living privacy: ${DATA.privacy_redacted ? "redacted" : "full"}`;
+  `${DATA.people.length} individuals · ${DATA.families.length} families · ${portraitCount} portraits · ${DATA.places.length} places · Living privacy: ${DATA.privacy_redacted ? "redacted" : "full"}`;
 
-document.querySelectorAll("nav button").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll("section.panel").forEach(p => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
-  });
-});
+// --- Interactive Pan/Zoom Generational Family Tree ---
+const CARD_W = 214;
+const CARD_H = 88;
+const SPOUSE_GAP = 44;
+const UNIT_GAP = 36;
+const ROW_STEP = 152;
+const PAD_X = 56;
+const PAD_Y = 54;
 
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
+const treeViewport = document.getElementById("tree-viewport");
+const treeWorld = document.getElementById("tree-world");
+const treeBands = document.getElementById("tree-bands");
+const treeEdges = document.getElementById("tree-edges");
+const treeNodes = document.getElementById("tree-nodes");
+const zoomPctEl = document.getElementById("zoom-pct");
+
+let treeScale = 1;
+let treeTx = 0;
+let treeTy = 0;
+let lastZoomPct = -1;
+let worldW = 800;
+let worldH = 500;
+const placedMap = new Map();
+const nodeElById = new Map();
+const edgesByPersonId = new Map();
+let activeEdgeEls = [];
+
+function applyTreeTransform() {
+  treeWorld.style.transform = `translate(${treeTx.toFixed(1)}px, ${treeTy.toFixed(1)}px) scale(${treeScale.toFixed(3)})`;
+  const pct = Math.round(treeScale * 100);
+  if (pct !== lastZoomPct) {
+    lastZoomPct = pct;
+    zoomPctEl.textContent = `${pct}%`;
+  }
 }
 
-function focusPerson(pid) {
-  const treeBtn = document.querySelector('nav button[data-tab="tree"]');
-  if (treeBtn) treeBtn.click();
+function fitTreeToViewport() {
+  const rect = treeViewport.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const sx = (rect.width - 24) / Math.max(1, worldW);
+  const sy = (rect.height - 54) / Math.max(1, worldH);
+  treeScale = Math.max(0.35, Math.min(1.08, Math.min(sx, sy)));
+  treeTx = (rect.width - worldW * treeScale) / 2;
+  treeTy = Math.max(14, (rect.height - 34 - worldH * treeScale) / 2);
+  applyTreeTransform();
+}
+
+function computeGenerations() {
+  const gen = new Map();
+  DATA.people.forEach(p => gen.set(p.id, 0));
+  for (let iter = 0; iter < DATA.people.length + 2; iter++) {
+    let changed = false;
+    DATA.families.forEach(fam => {
+      const parents = [fam.husb, fam.wife].filter(id => id && PEOPLE_BY_ID[id]);
+      if (parents.length === 2) {
+        const gMax = Math.max(gen.get(parents[0]), gen.get(parents[1]));
+        if (gen.get(parents[0]) !== gMax) { gen.set(parents[0], gMax); changed = true; }
+        if (gen.get(parents[1]) !== gMax) { gen.set(parents[1], gMax); changed = true; }
+      }
+      const pGen = parents.length ? Math.max(...parents.map(id => gen.get(id))) : -1;
+      (fam.children || []).forEach(cid => {
+        if (!PEOPLE_BY_ID[cid]) return;
+        const target = Math.max(gen.get(cid), pGen + 1);
+        if (gen.get(cid) !== target) { gen.set(cid, target); changed = true; }
+      });
+    });
+    if (!changed) break;
+  }
+  // Tighten founder/in-law branches downward toward their children while keeping spouses aligned
+  for (let iter = 0; iter < DATA.people.length + 2; iter++) {
+    let changed = false;
+    DATA.families.forEach(fam => {
+      const parents = [fam.husb, fam.wife].filter(id => id && PEOPLE_BY_ID[id]);
+      const kids = (fam.children || []).filter(id => PEOPLE_BY_ID[id]);
+      if (parents.length && kids.length) {
+        const minKid = Math.min(...kids.map(id => gen.get(id)));
+        const target = minKid - 1;
+        if (parents.every(pid => REL_BY_ID[pid].parents.length === 0 && gen.get(pid) < target)) {
+          parents.forEach(pid => { gen.set(pid, target); });
+          changed = true;
+        }
+      }
+    });
+    if (!changed) break;
+  }
+  const minG = Math.min(...gen.values());
+  for (const [k, v] of gen.entries()) gen.set(k, v - minG);
+  return gen;
+}
+
+function packRow(units, targetOf) {
+  if (!units.length) return;
+  const totalW = units.reduce((acc, u) => acc + u.width, 0) + UNIT_GAP * Math.max(0, units.length - 1);
+  let cursor = -totalW / 2;
+  units.forEach(u => {
+    const target = targetOf(u);
+    const startX = target !== null ? Math.max(cursor, target - u.width / 2) : cursor;
+    u.x = startX;
+    cursor = startX + u.width + UNIT_GAP;
+  });
+  const mid = (units[0].x + units[units.length - 1].x + units[units.length - 1].width) / 2;
+  units.forEach(u => { u.x -= mid; });
+}
+
+function layoutAndRenderTree() {
+  placedMap.clear();
+  nodeElById.clear();
+  edgesByPersonId.clear();
+  activeEdgeEls = [];
+  treeBands.textContent = "";
+  treeEdges.textContent = "";
+  treeEdges.classList.remove("has-selection");
+  treeNodes.textContent = "";
+  if (!DATA.people.length) return;
+
+  const genMap = computeGenerations();
+  const maxGen = Math.max(...genMap.values());
+  const byGen = Array.from({ length: maxGen + 1 }, () => []);
+  DATA.people.forEach(p => byGen[genMap.get(p.id)].push(p.id));
+
+  const rowUnits = [];
+  for (let g = 0; g <= maxGen; g++) {
+    const seen = new Set();
+    const units = [];
+    const parentAvgX = new Map();
+    byGen[g].forEach(id => {
+      const ps = REL_BY_ID[id].parents.filter(pid => placedMap.has(pid));
+      parentAvgX.set(id, ps.length ? ps.reduce((s, pid) => s + placedMap.get(pid).cx, 0) / ps.length : Infinity);
+    });
+    const sortedIds = [...byGen[g]].sort((a, b) => {
+      const xa = parentAvgX.get(a), xb = parentAvgX.get(b);
+      if (xa !== xb) return xa - xb;
+      return (PEOPLE_BY_ID[a].birth_year || 9999) - (PEOPLE_BY_ID[b].birth_year || 9999);
+    });
+
+    sortedIds.forEach(pid => {
+      if (seen.has(pid)) return;
+      const p = PEOPLE_BY_ID[pid];
+      const sp = REL_BY_ID[pid].spouses.find(sid => !seen.has(sid) && genMap.get(sid) === g);
+      if (sp) {
+        seen.add(pid);
+        seen.add(sp);
+        const fam = (p.fams || []).map(fid => FAM_BY_ID[fid]).find(f => f && ((f.husb === pid && f.wife === sp) || (f.husb === sp && f.wife === pid)));
+        const pair = fam && fam.husb === sp ? [sp, pid] : [pid, sp];
+        units.push({ members: pair, width: CARD_W * 2 + SPOUSE_GAP });
+      } else {
+        seen.add(pid);
+        units.push({ members: [pid], width: CARD_W });
+      }
+    });
+
+    units.forEach(u => {
+      const parXs = [];
+      u.members.forEach(mid => {
+        REL_BY_ID[mid].parents.forEach(parId => {
+          if (placedMap.has(parId)) parXs.push(placedMap.get(parId).cx);
+        });
+      });
+      u.desired = parXs.length ? parXs.reduce((a, b) => a + b, 0) / parXs.length : null;
+    });
+    units.sort((a, b) => {
+      if (a.desired !== null && b.desired !== null) return a.desired - b.desired;
+      if (a.desired !== null) return -1;
+      if (b.desired !== null) return 1;
+      return 0;
+    });
+    packRow(units, u => u.desired);
+    units.forEach(u => {
+      u.members.forEach((mid, idx) => {
+        const x = u.x + idx * (CARD_W + SPOUSE_GAP);
+        const y = g * ROW_STEP;
+        placedMap.set(mid, { id: mid, x, y, cx: x + CARD_W / 2, cy: y + CARD_H / 2, gen: g });
+      });
+    });
+    rowUnits.push(units);
+  }
+
+  // Bottom-up barycenter pass so ancestor couples sit directly above their children without line crossings
+  for (let g = maxGen - 1; g >= 0; g--) {
+    const units = rowUnits[g];
+    if (!units || units.length < 2) continue;
+    units.forEach(u => {
+      const kidXs = [];
+      u.members.forEach(mid => {
+        REL_BY_ID[mid].children.forEach(cid => {
+          if (placedMap.has(cid)) kidXs.push(placedMap.get(cid).cx);
+        });
+      });
+      u.bary = kidXs.length ? kidXs.reduce((a, b) => a + b, 0) / kidXs.length : u.x + u.width / 2;
+    });
+    units.sort((a, b) => a.bary - b.bary);
+    packRow(units, u => u.bary);
+    units.forEach(u => {
+      u.members.forEach((midId, idx) => {
+        const pos = placedMap.get(midId);
+        pos.x = u.x + idx * (CARD_W + SPOUSE_GAP);
+        pos.cx = pos.x + CARD_W / 2;
+      });
+    });
+  }
+
+  // Normalize coordinates in-place into positive canvas space
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const pos of placedMap.values()) {
+    minX = Math.min(minX, pos.x);
+    maxX = Math.max(maxX, pos.x + CARD_W);
+    minY = Math.min(minY, pos.y);
+    maxY = Math.max(maxY, pos.y + CARD_H);
+  }
+  const shiftX = -minX + PAD_X;
+  const shiftY = -minY + PAD_Y;
+  worldW = (maxX - minX) + PAD_X * 2;
+  worldH = (maxY - minY) + PAD_Y * 2;
+  for (const pos of placedMap.values()) {
+    pos.x += shiftX;
+    pos.y += shiftY;
+    pos.cx = pos.x + CARD_W / 2;
+    pos.cy = pos.y + CARD_H / 2;
+  }
+
+  treeWorld.style.width = `${worldW}px`;
+  treeWorld.style.height = `${worldH}px`;
+  treeEdges.setAttribute("width", String(worldW));
+  treeEdges.setAttribute("height", String(worldH));
+
+  for (let g = 0; g <= maxGen; g++) {
+    const ids = byGen[g];
+    if (!ids.length) continue;
+    const yrs = ids.map(id => PEOPLE_BY_ID[id].birth_year).filter(Boolean);
+    const span = yrs.length ? ` · ${Math.min(...yrs)}-${Math.max(...yrs)}` : "";
+    const band = el("div", "gen-band");
+    band.style.top = `${g * ROW_STEP + shiftY - 22}px`;
+    band.appendChild(el("span", "gen-band-label", `Generation ${g + 1}${span}`));
+    treeBands.appendChild(band);
+  }
+
+  function registerEdge(edgeNode, nodeIds) {
+    nodeIds.forEach(nid => {
+      if (!edgesByPersonId.has(nid)) edgesByPersonId.set(nid, []);
+      edgesByPersonId.get(nid).push(edgeNode);
+    });
+  }
+
+  DATA.families.forEach(fam => {
+    const h = fam.husb && placedMap.has(fam.husb) ? placedMap.get(fam.husb) : null;
+    const w = fam.wife && placedMap.has(fam.wife) ? placedMap.get(fam.wife) : null;
+    let anchorX, anchorY;
+    if (h && w) {
+      const left = h.x < w.x ? h : w;
+      const right = h.x < w.x ? w : h;
+      const y = (left.cy + right.cy) / 2;
+      const spPath = svgEl("path", {
+        class: "edge-path spouse-link",
+        d: `M ${(left.x + CARD_W).toFixed(1)} ${y.toFixed(1)} L ${right.x.toFixed(1)} ${y.toFixed(1)}`,
+      });
+      treeEdges.appendChild(spPath);
+      registerEdge(spPath, [h.id, w.id]);
+      anchorX = (left.x + CARD_W + right.x) / 2;
+      anchorY = y;
+      if (fam.marriage_year) {
+        treeEdges.appendChild(svgEl("text", {
+          class: "marr-pill",
+          x: anchorX.toFixed(1),
+          y: (y - 6).toFixed(1),
+          "text-anchor": "middle",
+        }, `m.${fam.marriage_year}`));
+      }
+    } else if (h || w) {
+      const single = h || w;
+      anchorX = single.cx;
+      anchorY = single.y + CARD_H;
+    } else {
+      return;
+    }
+
+    (fam.children || []).forEach(cid => {
+      const cpos = placedMap.get(cid);
+      if (!cpos) return;
+      const child = PEOPLE_BY_ID[cid];
+      const proved = child && child.sources && child.sources.length >= 2;
+      const midY = (anchorY + cpos.y) / 2;
+      const path = svgEl("path", {
+        class: `edge-path ${proved ? "proved" : "single"}`,
+        d: `M ${anchorX.toFixed(1)} ${anchorY.toFixed(1)} C ${anchorX.toFixed(1)} ${midY.toFixed(1)}, ${cpos.cx.toFixed(1)} ${midY.toFixed(1)}, ${cpos.cx.toFixed(1)} ${cpos.y.toFixed(1)}`,
+      });
+      treeEdges.appendChild(path);
+      const linked = [cid];
+      if (h) linked.push(h.id);
+      if (w) linked.push(w.id);
+      registerEdge(path, linked);
+    });
+  });
+
+  DATA.people.forEach(p => {
+    const pos = placedMap.get(p.id);
+    if (!pos) return;
+    let lineageCls = "";
+    if (p.living) lineageCls = " lineage-living";
+    else if (SHARED_ANCESTORS.has(p.id)) lineageCls = " lineage-collapse";
+
+    const card = el("button", `tree-node${lineageCls}`);
+    card.type = "button";
+    card.dataset.pid = p.id;
+    card.style.left = `${pos.x.toFixed(1)}px`;
+    card.style.top = `${pos.y.toFixed(1)}px`;
+
+    if (p.media && p.media.length) {
+      const img = document.createElement("img");
+      img.className = "node-avatar";
+      img.src = preferredMediaSrc(p.media[0].src);
+      img.alt = p.name;
+      card.appendChild(img);
+    } else {
+      card.appendChild(el("div", "node-monogram", monogramOf(p)));
+    }
+
+    const body = el("div", "node-body");
+    body.appendChild(el("div", "node-name", p.name));
+    const years = p.living ? "Living (redacted)" : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
+    body.appendChild(el("div", "node-dates", years));
+    const placeTxt = shortPlace(p.birth_place || p.death_place);
+    if (placeTxt) body.appendChild(el("div", "node-place", placeTxt));
+
+    const badges = el("div", "node-badges");
+    if (SHARED_ANCESTORS.has(p.id)) badges.appendChild(el("span", "mini-badge collapse", "Shared"));
+    if (TIMELINE_PEOPLE.has(p.id)) badges.appendChild(el("span", "mini-badge vet", "Military"));
+    if (p.media && p.media.length && restorationBadgeText(p.media[0].src)) {
+      badges.appendChild(el("span", "mini-badge restored", restorationBadgeText(p.media[0].src)));
+    }
+    if (!p.living && p.sources && p.sources.length) {
+      badges.appendChild(el("span", "mini-badge", `${p.sources.length} src`));
+    }
+    if (badges.childElementCount) body.appendChild(badges);
+
+    card.appendChild(body);
+    card.addEventListener("click", () => selectPerson(p.id, false));
+    nodeElById.set(p.id, card);
+    treeNodes.appendChild(card);
+  });
+}
+
+function renderDossier(pid) {
+  const panel = document.getElementById("dossier-panel");
+  panel.textContent = "";
+  const p = PEOPLE_BY_ID[pid];
+  if (!p) {
+    panel.appendChild(el("p", "muted", "Click any person on the family tree to inspect their sources, relatives, and portraits."));
+    return;
+  }
+
+  const head = el("div", "dossier-head");
+  if (p.media && p.media.length) {
+    const img = document.createElement("img");
+    img.className = "dossier-portrait";
+    img.src = preferredMediaSrc(p.media[0].src);
+    img.alt = p.name;
+    img.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+    head.appendChild(img);
+  } else {
+    head.appendChild(el("div", "dossier-monogram", monogramOf(p)));
+  }
+  const meta = el("div");
+  meta.appendChild(el("h2", "dossier-title", p.name));
+  const years = p.living ? "Living (privacy redacted)" : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
+  meta.appendChild(el("div", "muted", years));
+  const places = [p.birth_place, p.death_place].filter(Boolean);
+  const uniqPlaces = places.length === 2 && places[0] === places[1] ? [places[0]] : places;
+  if (uniqPlaces.length) meta.appendChild(el("div", "muted", uniqPlaces.join(" -> ")));
+  if (SHARED_ANCESTORS.has(p.id)) {
+    const tag = el("span", "mini-badge collapse", "Pedigree collapse shared ancestor");
+    tag.style.display = "inline-block";
+    tag.style.marginTop = "6px";
+    meta.appendChild(tag);
+  }
+  head.appendChild(meta);
+  panel.appendChild(head);
+
+  const rel = REL_BY_ID[p.id];
+  const parentProofClass = (p.sources && p.sources.length >= 2) ? "proof-solid" : "proof-dashed";
+  [
+    ["Parents", rel.parents, parentProofClass],
+    ["Spouses", rel.spouses, ""],
+    ["Children", rel.children, ""],
+  ].forEach(([label, ids, proofCls]) => {
+    if (!ids.length) return;
+    const sec = el("div", "dossier-section");
+    sec.appendChild(el("h3", "", label));
+    const chips = el("div", "rel-chips");
+    ids.forEach(id => chips.appendChild(relButton(id, proofCls)));
+    sec.appendChild(chips);
+    panel.appendChild(sec);
+  });
+
+  if (p.media && p.media.length) {
+    const sec = el("div", "dossier-section");
+    sec.appendChild(el("h3", "", "Portraits & Media"));
+    const gallery = el("div", "gallery");
+    p.media.forEach(m => {
+      const btn = el("button", "thumb-btn");
+      btn.type = "button";
+      const img = document.createElement("img");
+      img.src = preferredMediaSrc(m.src);
+      img.alt = m.title || p.name;
+      btn.appendChild(img);
+      const btext = restorationBadgeText(m.src);
+      if (btext) btn.appendChild(el("span", "thumb-badge", btext));
+      btn.addEventListener("click", () => openLightbox(m.src, m.title || p.name));
+      gallery.appendChild(btn);
+    });
+    sec.appendChild(gallery);
+    panel.appendChild(sec);
+  }
+
+  if (p.sources && p.sources.length) {
+    const sec = el("div", "dossier-section");
+    sec.appendChild(el("h3", "", `Primary & Archival Sources (${p.sources.length})`));
+    const list = el("ul", "dossier-sources");
+    p.sources.forEach(s => list.appendChild(el("li", "", s)));
+    sec.appendChild(list);
+    panel.appendChild(sec);
+  }
+}
+
+function selectPerson(pid, centerOnNode = false) {
+  const prevId = FOCUSED_ID;
   FOCUSED_ID = pid;
-  const box = document.getElementById("search-box");
-  if (box) box.value = "";
-  renderPeople("");
-  const target = document.getElementById("person-" + pid);
-  if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (prevId && nodeElById.has(prevId)) nodeElById.get(prevId).classList.remove("selected");
+  if (nodeElById.has(pid)) nodeElById.get(pid).classList.add("selected");
+  activeEdgeEls.forEach(e => e.classList.remove("edge-active"));
+  activeEdgeEls = edgesByPersonId.get(pid) || [];
+  activeEdgeEls.forEach(e => e.classList.add("edge-active"));
+  treeEdges.classList.toggle("has-selection", Boolean(pid));
+  if (prevId) document.getElementById("person-" + prevId)?.classList.remove("highlight");
+  document.getElementById("person-" + pid)?.classList.add("highlight");
+  renderDossier(pid);
+  if (centerOnNode && placedMap.has(pid)) {
+    const pos = placedMap.get(pid);
+    const rect = treeViewport.getBoundingClientRect();
+    if (rect.width && rect.height) {
+      treeTx = rect.width / 2 - pos.cx * treeScale;
+      treeTy = rect.height / 2 - pos.cy * treeScale;
+      applyTreeTransform();
+    }
+  }
+}
+
+function zoomBy(factor, pivotX, pivotY) {
+  const rect = treeViewport.getBoundingClientRect();
+  const cx = pivotX !== undefined ? pivotX : rect.width / 2;
+  const cy = pivotY !== undefined ? pivotY : rect.height / 2;
+  const nextScale = Math.max(0.3, Math.min(2.2, treeScale * factor));
+  treeTx = cx - (cx - treeTx) * (nextScale / treeScale);
+  treeTy = cy - (cy - treeTy) * (nextScale / treeScale);
+  treeScale = nextScale;
+  applyTreeTransform();
+}
+
+// Pan & zoom controls on the tree canvas
+let dragState = null;
+treeViewport.addEventListener("pointerdown", e => {
+  if (e.target.closest(".tree-node, .canvas-float-controls, .tree-legend")) return;
+  dragState = { x: e.clientX, y: e.clientY, tx: treeTx, ty: treeTy };
+  treeViewport.classList.add("dragging");
+  treeViewport.setPointerCapture(e.pointerId);
+});
+treeViewport.addEventListener("pointermove", e => {
+  if (!dragState) return;
+  treeTx = dragState.tx + (e.clientX - dragState.x);
+  treeTy = dragState.ty + (e.clientY - dragState.y);
+  applyTreeTransform();
+});
+treeViewport.addEventListener("pointerup", () => {
+  dragState = null;
+  treeViewport.classList.remove("dragging");
+});
+treeViewport.addEventListener("wheel", e => {
+  e.preventDefault();
+  const rect = treeViewport.getBoundingClientRect();
+  zoomBy(e.deltaY < 0 ? 1.12 : 0.89, e.clientX - rect.left, e.clientY - rect.top);
+}, { passive: false });
+
+document.getElementById("zoom-in").addEventListener("click", () => zoomBy(1.2));
+document.getElementById("zoom-out").addEventListener("click", () => zoomBy(0.83));
+document.getElementById("zoom-fit").addEventListener("click", fitTreeToViewport);
+window.addEventListener("resize", fitTreeToViewport);
+
+function activateTab(tabName, { fit = true } = {}) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+  document.querySelectorAll("section.panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabName));
+  if (tabName === "tree" && fit) requestAnimationFrame(fitTreeToViewport);
+}
+
+document.querySelectorAll("nav button").forEach(btn => {
+  btn.addEventListener("click", () => activateTab(btn.dataset.tab, { fit: true }));
+});
+
+function focusPerson(pid) {
+  const treePanel = document.getElementById("panel-tree");
+  const wasHidden = treePanel && !treePanel.classList.contains("active");
+  if (wasHidden) activateTab("tree", { fit: false });
+  selectPerson(pid, true);
 }
 
 function relButton(pid, proofClass = "") {
@@ -249,7 +985,7 @@ function appendRelRow(parentEl, label, ids, proofClass = "") {
   const row = el("div", "muted");
   row.appendChild(document.createTextNode(label + ": "));
   unique.forEach((id, idx) => {
-    if (idx > 0) row.appendChild(document.createTextNode(", "));
+    if (idx > 0) row.appendChild(document.createTextNode(" "));
     row.appendChild(relButton(id, proofClass));
   });
   parentEl.appendChild(row);
@@ -274,7 +1010,7 @@ function renderPeople(filterText = "") {
         head.appendChild(avatar);
       }
       const titleRow = el("div");
-      titleRow.appendChild(el("strong", "", p.name));
+      titleRow.appendChild(personNameButton(p.id, p.name));
       const years = p.living ? "Living" : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
       titleRow.appendChild(el("span", "badge", years));
       head.appendChild(titleRow);
@@ -283,53 +1019,19 @@ function renderPeople(filterText = "") {
       const places = [p.birth_place, p.death_place].filter(Boolean).join(" -> ");
       if (places) card.appendChild(el("div", "muted", places));
 
-      const parents = [];
-      (p.famc || []).forEach(fid => {
-        const fam = FAM_BY_ID[fid];
-        if (fam) {
-          if (fam.husb) parents.push(fam.husb);
-          if (fam.wife) parents.push(fam.wife);
-        }
-      });
-      const spouses = [];
-      const children = [];
-      (p.fams || []).forEach(fid => {
-        const fam = FAM_BY_ID[fid];
-        if (fam) {
-          if (fam.husb && fam.husb !== p.id) spouses.push(fam.husb);
-          if (fam.wife && fam.wife !== p.id) spouses.push(fam.wife);
-          (fam.children || []).forEach(cid => children.push(cid));
-        }
-      });
+      const rel = REL_BY_ID[p.id];
       const parentProofClass = (p.sources && p.sources.length >= 2) ? "proof-solid" : "proof-dashed";
-      appendRelRow(card, "Parents", parents, parentProofClass);
-      appendRelRow(card, "Spouses", spouses);
-      appendRelRow(card, "Children", children);
+      appendRelRow(card, "Parents", rel.parents, parentProofClass);
+      appendRelRow(card, "Spouses", rel.spouses);
+      appendRelRow(card, "Children", rel.children);
 
       if (p.sources && p.sources.length) {
         card.appendChild(el("div", "muted", "Sources: " + p.sources.join("; ")));
-      }
-      if (p.media && p.media.length) {
-        const gallery = el("div", "gallery");
-        p.media.forEach(m => {
-          const btn = el("button", "thumb-btn");
-          btn.type = "button";
-          const img = document.createElement("img");
-          img.src = preferredMediaSrc(m.src);
-          img.alt = m.title || p.name;
-          btn.appendChild(img);
-          const btext = restorationBadgeText(m.src);
-          if (btext) btn.appendChild(el("span", "thumb-badge", btext));
-          btn.addEventListener("click", () => openLightbox(m.src, m.title || p.name));
-          gallery.appendChild(btn);
-        });
-        card.appendChild(gallery);
       }
       root.appendChild(card);
     });
 }
 document.getElementById("search-box").addEventListener("input", e => renderPeople(e.target.value));
-renderPeople();
 
 function renderPhotoGallery(filterText = "") {
   const q = filterText.trim().toLowerCase();
@@ -350,60 +1052,91 @@ function renderPhotoGallery(filterText = "") {
     img.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
     card.appendChild(img);
     const body = el("div", "photo-card-body");
-    const nameBtn = el("button", "photo-card-name", p.name);
-    nameBtn.type = "button";
-    nameBtn.addEventListener("click", () => focusPerson(p.id));
-    body.appendChild(nameBtn);
+    body.appendChild(personNameButton(p.id, p.name));
     body.appendChild(el("div", "muted", `${p.birth_year || "?"} - ${p.death_year || "?"}`));
     const btext = restorationBadgeText(p.media[0].src);
-    if (btext) body.appendChild(el("span", "badge", btext));
+    if (btext) body.appendChild(el("span", "mini-badge restored", btext));
     card.appendChild(body);
     grid.appendChild(card);
   });
 }
 document.getElementById("gallery-search").addEventListener("input", e => renderPhotoGallery(e.target.value));
-renderPhotoGallery();
 
+// Place Map with subtle graticule and greedy label collision avoidance
 const mapSvg = document.getElementById("place-map");
 const placeList = document.getElementById("place-list");
-const SVG_NS = "http://www.w3.org/2000/svg";
 const geocoded = DATA.places.filter(p => typeof p.lat === "number" && typeof p.lon === "number");
 if (geocoded.length) {
+  for (let gx = 80; gx < 680; gx += 120) {
+    mapSvg.appendChild(svgEl("line", { x1: gx, y1: 0, x2: gx, y2: 340, stroke: "var(--map-grid)" }));
+  }
+  for (let gy = 68; gy < 340; gy += 68) {
+    mapSvg.appendChild(svgEl("line", { x1: 0, y1: gy, x2: 680, y2: gy, stroke: "var(--map-grid)" }));
+  }
   const lats = geocoded.map(p => p.lat), lons = geocoded.map(p => p.lon);
-  const minLat = Math.min(...lats) - 1, maxLat = Math.max(...lats) + 1;
-  const minLon = Math.min(...lons) - 1, maxLon = Math.max(...lons) + 1;
-  geocoded.forEach(p => {
-    const x = 40 + ((p.lon - minLon) / Math.max(0.01, maxLon - minLon)) * 520;
-    const y = 260 - ((p.lat - minLat) / Math.max(0.01, maxLat - minLat)) * 220;
-    const circle = document.createElementNS(SVG_NS, "circle");
-    circle.setAttribute("cx", x.toFixed(1));
-    circle.setAttribute("cy", y.toFixed(1));
-    circle.setAttribute("r", String(4 + Math.min(8, p.count)));
-    circle.setAttribute("fill", "#1f3347");
-    circle.setAttribute("opacity", "0.85");
-    mapSvg.appendChild(circle);
-    const label = document.createElementNS(SVG_NS, "text");
-    label.setAttribute("x", (x + 8).toFixed(1));
-    label.setAttribute("y", (y + 4).toFixed(1));
-    label.setAttribute("font-size", "11");
-    label.setAttribute("fill", "#1b2430");
-    label.textContent = `${p.name} (${p.count})`;
-    mapSvg.appendChild(label);
+  const minLat = Math.min(...lats) - 0.6, maxLat = Math.max(...lats) + 0.6;
+  const minLon = Math.min(...lons) - 0.8, maxLon = Math.max(...lons) + 0.8;
+  const placedBoxes = [];
+  const sortedPlaces = [...geocoded].sort((a, b) => b.count - a.count);
+  sortedPlaces.forEach(p => {
+    const x = 56 + ((p.lon - minLon) / Math.max(0.01, maxLon - minLon)) * 540;
+    const y = 300 - ((p.lat - minLat) / Math.max(0.01, maxLat - minLat)) * 255;
+    const r = 4.5 + Math.min(7, p.count);
+    mapSvg.appendChild(svgEl("circle", {
+      cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(1),
+      fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": "1.6",
+    }));
+
+    const shortLbl = `${p.name.split(",")[0]} (${p.count})`;
+    const estW = shortLbl.length * 6.4;
+    const offsets = [[r + 5, 4], [-estW - r - 5, 4], [r + 5, -9], [r + 5, 16], [-estW - r - 5, -9], [-estW - r - 5, 16]];
+    let chosen = null;
+    for (const [dx, dy] of offsets) {
+      const lx = x + dx, ly = y + dy;
+      const box = { x1: lx - 2, y1: ly - 11, x2: lx + estW + 2, y2: ly + 3 };
+      if (box.x1 < 6 || box.x2 > 674 || box.y1 < 6 || box.y2 > 334) continue;
+      const collides = placedBoxes.some(b => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
+      if (!collides) { chosen = { lx, ly, box }; break; }
+    }
+    if (chosen) {
+      placedBoxes.push(chosen.box);
+      mapSvg.appendChild(svgEl("text", {
+        x: chosen.lx.toFixed(1), y: chosen.ly.toFixed(1),
+        "font-size": "11", "font-weight": "600", fill: "var(--ink)",
+      }, shortLbl));
+    }
   });
 }
+const residentsByPlace = new Map();
+DATA.people.forEach(person => {
+  if (person.living) return;
+  [person.birth_place, person.death_place].forEach(pl => {
+    if (!pl) return;
+    if (!residentsByPlace.has(pl)) residentsByPlace.set(pl, []);
+    const list = residentsByPlace.get(pl);
+    if (!list.includes(person)) list.push(person);
+  });
+});
 DATA.places.forEach(p => {
   const card = el("div", "card");
-  card.appendChild(el("div", "", `${p.name} (${p.count} events)`));
-  const residents = DATA.people.filter(person => (person.birth_place === p.name || person.death_place === p.name) && person.media && person.media.length);
+  card.appendChild(el("strong", "", `${p.name} (${p.count} events)`));
+  const residents = residentsByPlace.get(p.name) || [];
   if (residents.length) {
     const row = el("div", "muted");
-    residents.slice(0, 6).forEach(person => {
-      const img = document.createElement("img");
-      img.className = "avatar-sm";
-      img.src = preferredMediaSrc(person.media[0].src);
-      img.alt = person.name;
-      img.addEventListener("click", () => openLightbox(person.media[0].src, person.media[0].title || person.name));
-      row.appendChild(img);
+    row.style.marginTop = "0.35rem";
+    residents.slice(0, 8).forEach(person => {
+      if (person.media && person.media.length) {
+        const img = document.createElement("img");
+        img.className = "avatar-sm";
+        img.src = preferredMediaSrc(person.media[0].src);
+        img.alt = person.name;
+        img.addEventListener("click", () => focusPerson(person.id));
+        row.appendChild(img);
+      } else {
+        const btn = relButton(person.id);
+        btn.style.marginRight = "0.3rem";
+        row.appendChild(btn);
+      }
     });
     card.appendChild(row);
   }
@@ -418,7 +1151,7 @@ if (!DATA.timeline.length) {
     const card = el("div", "card");
     card.appendChild(el("span", "badge", item.date || item.year || "Undated"));
     card.appendChild(document.createTextNode(" "));
-    card.appendChild(el("strong", "", item.person_name));
+    card.appendChild(personNameButton(item.person_id, item.person_name));
     card.appendChild(document.createTextNode(` (${item.category})`));
     card.appendChild(el("div", "muted", `${item.place || ""} ${item.detail || ""}`.trim()));
     tl.appendChild(card);
@@ -446,6 +1179,19 @@ if (!DATA.updates.length) {
     up.appendChild(card);
   });
 }
+
+// Initialize visual tree, default focal person (richest non-living person with portrait), and views
+layoutAndRenderTree();
+renderPeople();
+renderPhotoGallery();
+let defaultFocus = null;
+let bestScore = -1;
+for (const p of DATA.people) {
+  const sc = (!p.living ? 10 : 0) + ((p.media && p.media.length) ? 5 : 0) + (p.fams.length + p.famc.length) * 2 + (p.sources ? p.sources.length : 0);
+  if (sc > bestScore) { bestScore = sc; defaultFocus = p; }
+}
+if (defaultFocus) selectPerson(defaultFocus.id, false);
+requestAnimationFrame(fitTreeToViewport);
 </script>
 </body>
 </html>

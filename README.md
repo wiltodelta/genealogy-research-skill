@@ -17,13 +17,13 @@ Works with **Claude Code**, **Codex**, **Cursor**, **Antigravity**, **OpenClaw /
 
 ## Visual showcase (generated directly by the skill's CLI)
 
-Built from the public historical [Darwin-Wedgwood GEDCOM](examples/darwin_wedgwood/darwin_wedgwood.ged) (1730-1943), where Charles Darwin married his first cousin Emma Wedgwood (`Colleau F = 0.0625`, generation-3 `Cazes implex I(3) = 0.25`, `12/14` edges proved with 2+ independent sources). Explore the [live interactive atlas and fan chart overlays](https://wiltodelta.com/projects/genealogy-research-skill/demo/) on `wiltodelta.com` or reproduce them locally with the commands below.
+Built from the public historical [Darwin-Wedgwood GEDCOM](examples/darwin_wedgwood/darwin_wedgwood.ged) (1730-1943, 10 public-domain Wikimedia Commons portraits), where Charles Darwin married his first cousin Emma Wedgwood (`Colleau F = 0.0625`, generation-3 `Cazes implex I(3) = 0.25`, `12/14` edges proved with 2+ independent sources). Explore the [live interactive family tree, portrait gallery, and fan charts](https://wiltodelta.com/projects/genealogy-research-skill/demo/) on `wiltodelta.com` or reproduce them locally with the commands below.
 
-| Pedigree collapse overlay (`--overlay collapse`) | Proof-strength & citation gaps (`--overlay gaps`) |
+![Interactive pan/zoom family tree atlas with portraits, pedigree-collapse highlights, and docked source dossier](assets/preview-atlas.png)
+
+| Portrait gallery & Original/Restored lightbox | Pedigree collapse overlay (`--overlay collapse`) |
 | --- | --- |
-| ![Darwin-Wedgwood pedigree collapse radial SVG fan chart](assets/preview-fan-collapse.png) | ![Darwin-Wedgwood proof gaps radial SVG fan chart](assets/preview-fan-gaps.png) |
-
-![Interactive standalone HTML family atlas with PAGE-level source citations and proof-strength connectors](assets/preview-atlas.png)
+| ![Historical ancestor portrait gallery with Original vs. Restored C2PA lightbox](assets/preview-gallery.png) | ![Darwin-Wedgwood pedigree collapse radial SVG fan chart](assets/preview-fan-collapse.png) |
 
 ## Why a dedicated skill instead of a plain LLM chat?
 

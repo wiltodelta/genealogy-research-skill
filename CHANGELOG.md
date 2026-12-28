@@ -2,6 +2,12 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.1.0] - 2026-12-28
+
+### Added & Upgraded
+- **Interactive Visual Family Tree Atlas (`scripts/build_atlas.py`)**: Upgraded the standalone HTML atlas from a text directory to a pan/zoom generational family tree canvas with archival light/dark styling, generation ruler bands, crossing-free barycenter ancestor alignment, marriage year labels, portrait cards with pedigree-collapse (`Shared`) and proof-strength indicators, a docked Person Dossier panel, and a collision-free SVG Place Map.
+- **Public-Domain Portrait Showcase (`examples/darwin_wedgwood/`)**: Added 10 verified Public Domain Wikimedia Commons portraits (WebP) plus a deterministic restored derivative of Charles Darwin's 1854 photograph (`restoration_manifest.json`) demonstrating the interactive `Original | Restored` lightbox toggle and FADGI/C2PA provenance badges.
+
 ## [4.0.1] - 2026-12-28
 
 ### Added & Improved

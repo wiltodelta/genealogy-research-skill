@@ -266,6 +266,9 @@ def test_atlas_c2pa_provenance_badge_and_raw_snp_leakage_gate() -> None:
     html_out = render_atlas_html(data)
     assert "FADGI/C2PA" in html_out
     assert "compositeWithTrainedAlgorithmicMedia" in html_out
+    assert "tree-viewport" in html_out
+    assert "layoutAndRenderTree" in html_out
+    assert "dossier-panel" in html_out
     assert verify_atlas_isolation(html_out, []) == []
     # Raw SNP rsID coordinate leak is caught by zero-leakage gate
     assert "RAW_SNP_RSID_COORDINATE_LEAK" in verify_atlas_isolation(html_out + " rs1234567 ", [])
