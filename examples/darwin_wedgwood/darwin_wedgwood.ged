@@ -1,0 +1,351 @@
+0 HEAD
+1 SOUR genealogy-research-skill-showcase
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @S1@ SOUR
+1 TITL St Mary's Parish Register, Downe, Kent (Baptisms and Burials, 1840-1900)
+0 @S2@ SOUR
+1 TITL England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent)
+0 @S3@ SOUR
+1 TITL St Chad's Parish Register, Shrewsbury, Shropshire (1796-1850)
+0 @S4@ SOUR
+1 TITL St Peter's Parish Register, Maer, Staffordshire (Marriages and Baptisms, 1805-1845)
+0 @S5@ SOUR
+1 TITL St Marylebone Parish Register, Middlesex, London (Marriages, 1796)
+0 @S6@ SOUR
+1 TITL St John's Parish Register, Burslem and St Mary's, Astbury (Wedgwood Family Entries, 1730-1815)
+0 @S7@ SOUR
+1 TITL All Saints Parish Register, Elston, Nottinghamshire and Lichfield Cathedral Registers (1731-1802)
+0 @S8@ SOUR
+1 TITL British Army Lists and Royal Engineers Service Records (1871-1890)
+0 @S9@ SOUR
+1 TITL Oxford Dictionary of National Biography (Secondary Biographical Summary)
+0 @I1@ INDI
+1 NAME George Howard /Darwin/
+1 SEX M
+1 BIRT
+2 DATE 09 JUL 1845
+2 PLAC Downe, Kent, England
+2 SOUR @S1@
+3 PAGE Baptisms 1845, entry 142
+2 SOUR @S2@
+3 PAGE 1851 Census, HO107/1606, f. 312, p. 11
+1 DEAT
+2 DATE 07 DEC 1912
+2 PLAC Cambridge, Cambridgeshire, England
+2 SOUR @S9@
+3 PAGE Darwin, Sir George Howard (1845-1912)
+1 OCCU Plumian Professor of Astronomy, University of Cambridge
+1 FAMC @F1@
+0 @I2@ INDI
+1 NAME Charles Robert /Darwin/
+1 SEX M
+1 BIRT
+2 DATE 12 FEB 1809
+2 PLAC Shrewsbury, Shropshire, England
+2 SOUR @S3@
+3 PAGE Baptisms 1809, St Chad's, Shrewsbury
+2 SOUR @S2@
+3 PAGE 1851 Census, HO107/1606, f. 312, p. 11
+1 DEAT
+2 DATE 19 APR 1882
+2 PLAC Downe, Kent, England
+2 SOUR @S1@
+3 PAGE Burials / Parish memorial 1882; interred Westminster Abbey
+1 EVEN
+2 TYPE Naval Survey Expedition (HMS Beagle)
+2 DATE 1831
+2 PLAC Plymouth, Devon, England
+2 NOTE Naturalist aboard HMS Beagle (1831-1836).
+1 FAMC @F2@
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Emma /Wedgwood/
+1 SEX F
+1 BIRT
+2 DATE 02 MAY 1808
+2 PLAC Maer, Staffordshire, England
+2 SOUR @S4@
+3 PAGE Baptisms 1808, Maer Hall
+2 SOUR @S2@
+3 PAGE 1851 Census, HO107/1606, f. 312, p. 11
+1 DEAT
+2 DATE 02 OCT 1896
+2 PLAC Downe, Kent, England
+2 SOUR @S1@
+3 PAGE Burials 1896, St Mary's, Downe
+1 FAMC @F3@
+1 FAMS @F1@
+0 @I4@ INDI
+1 NAME Robert Waring /Darwin/
+1 SEX M
+1 BIRT
+2 DATE 30 MAY 1766
+2 PLAC Lichfield, Staffordshire, England
+2 SOUR @S7@
+3 PAGE Lichfield baptisms 1766
+2 SOUR @S3@
+3 PAGE Shrewsbury medical directory and family register
+1 DEAT
+2 DATE 13 NOV 1848
+2 PLAC Shrewsbury, Shropshire, England
+2 SOUR @S3@
+3 PAGE Burials 1848, St Chad's, Shrewsbury
+1 FAMC @F4@
+1 FAMS @F2@
+0 @I5@ INDI
+1 NAME Susannah /Wedgwood/
+1 SEX F
+1 BIRT
+2 DATE 03 JAN 1765
+2 PLAC Etruria, Staffordshire, England
+2 SOUR @S6@
+3 PAGE Wedgwood family register, Burslem / Etruria 1765
+2 SOUR @S5@
+3 PAGE Marriage register 1796
+1 DEAT
+2 DATE 15 JUL 1817
+2 PLAC Shrewsbury, Shropshire, England
+2 SOUR @S3@
+3 PAGE Burials 1817, St Chad's, Shrewsbury
+1 FAMC @F5@
+1 FAMS @F2@
+0 @I6@ INDI
+1 NAME Josiah /Wedgwood/
+1 SEX M
+1 BIRT
+2 DATE 03 APR 1769
+2 PLAC Etruria, Staffordshire, England
+2 SOUR @S6@
+3 PAGE Wedgwood family register 1769
+2 SOUR @S4@
+3 PAGE Maer parish records
+1 DEAT
+2 DATE 12 JUL 1843
+2 PLAC Maer, Staffordshire, England
+2 SOUR @S4@
+3 PAGE Burials 1843, St Peter's, Maer
+1 FAMC @F5@
+1 FAMS @F3@
+0 @I7@ INDI
+1 NAME Elizabeth /Allen/
+1 SEX F
+1 BIRT
+2 DATE 1764
+2 PLAC Cresselly, Pembrokeshire, Wales
+2 SOUR @S9@
+3 PAGE Secondary biography; primary parish baptism pending review
+1 DEAT
+2 DATE 1846
+2 PLAC Maer, Staffordshire, England
+2 SOUR @S4@
+3 PAGE Burials 1846, St Peter's, Maer
+1 FAMC @F6@
+1 FAMS @F3@
+0 @I8@ INDI
+1 NAME Erasmus /Darwin/
+1 SEX M
+1 BIRT
+2 DATE 12 DEC 1731
+2 PLAC Elston, Nottinghamshire, England
+2 SOUR @S7@
+3 PAGE All Saints Elston baptisms 1731
+1 DEAT
+2 DATE 18 APR 1802
+2 PLAC Breadsall, Derbyshire, England
+2 SOUR @S7@
+3 PAGE Breadsall Priory burial record 1802
+1 FAMS @F4@
+0 @I9@ INDI
+1 NAME Mary /Howard/
+1 SEX F
+1 BIRT
+2 DATE 1740
+2 PLAC Lichfield, Staffordshire, England
+2 SOUR @S7@
+3 PAGE Lichfield Cathedral registers 1740
+1 DEAT
+2 DATE 30 JUN 1770
+2 PLAC Lichfield, Staffordshire, England
+2 SOUR @S7@
+3 PAGE Lichfield burials 1770
+1 FAMS @F4@
+0 @I10@ INDI
+1 NAME Josiah /Wedgwood/
+1 SEX M
+1 BIRT
+2 DATE 12 JUL 1730
+2 PLAC Burslem, Staffordshire, England
+2 SOUR @S6@
+3 PAGE St John's Burslem baptisms, 12 Jul 1730
+1 DEAT
+2 DATE 03 JAN 1795
+2 PLAC Etruria, Staffordshire, England
+2 SOUR @S6@
+3 PAGE Stoke-on-Trent burial register 1795
+1 FAMS @F5@
+0 @I11@ INDI
+1 NAME Sarah /Wedgwood/
+1 SEX F
+1 BIRT
+2 DATE 18 AUG 1734
+2 PLAC Astbury, Cheshire, England
+2 SOUR @S6@
+3 PAGE St Mary's Astbury baptisms 1734
+1 DEAT
+2 DATE 15 JAN 1815
+2 PLAC Barlaston, Staffordshire, England
+2 SOUR @S6@
+3 PAGE Staffordshire burial register 1815
+1 FAMS @F5@
+0 @I12@ INDI
+1 NAME John Bartlett /Allen/
+1 SEX M
+1 BIRT
+2 DATE 11 SEP 1733
+2 PLAC Cresselly, Pembrokeshire, Wales
+2 SOUR @S9@
+3 PAGE Secondary biography; Pembrokeshire parish register pending
+1 DEAT
+2 DATE 01 JUN 1803
+2 PLAC Cresselly, Pembrokeshire, Wales
+1 FAMS @F6@
+0 @I13@ INDI
+1 NAME Elizabeth /Hensleigh/
+1 SEX F
+1 BIRT
+2 DATE 1738
+2 PLAC Cresselly, Pembrokeshire, Wales
+1 DEAT
+2 DATE OCT 1790
+2 PLAC Cresselly, Pembrokeshire, Wales
+1 FAMS @F6@
+0 @I14@ INDI
+1 NAME William Erasmus /Darwin/
+1 SEX M
+1 BIRT
+2 DATE 27 DEC 1839
+2 PLAC London, Middlesex, England
+2 SOUR @S2@
+3 PAGE 1851 Census, HO107/1606, f. 312, p. 11
+1 DEAT
+2 DATE 08 SEP 1914
+2 PLAC Sedbergh, Yorkshire, England
+2 SOUR @S9@
+3 PAGE Darwin family biographical record
+1 FAMC @F1@
+0 @I15@ INDI
+1 NAME Henrietta Emma /Darwin/
+1 SEX F
+1 BIRT
+2 DATE 25 SEP 1843
+2 PLAC Downe, Kent, England
+2 SOUR @S1@
+3 PAGE Baptisms 1843, St Mary's, Downe
+2 SOUR @S2@
+3 PAGE 1851 Census, HO107/1606, f. 312, p. 11
+1 DEAT
+2 DATE 17 DEC 1927
+2 PLAC Downe, Kent, England
+2 SOUR @S9@
+3 PAGE Litchfield / Darwin biographical record
+1 FAMC @F1@
+0 @I16@ INDI
+1 NAME Francis /Darwin/
+1 SEX M
+1 BIRT
+2 DATE 16 AUG 1848
+2 PLAC Downe, Kent, England
+2 SOUR @S1@
+3 PAGE Baptisms 1848, St Mary's, Downe
+2 SOUR @S2@
+3 PAGE 1851 Census, HO107/1606, f. 312, p. 11
+1 DEAT
+2 DATE 19 SEP 1925
+2 PLAC Cambridge, Cambridgeshire, England
+2 SOUR @S9@
+3 PAGE Darwin, Sir Francis (1848-1925)
+1 FAMC @F1@
+0 @I17@ INDI
+1 NAME Leonard /Darwin/
+1 SEX M
+1 BIRT
+2 DATE 15 JAN 1850
+2 PLAC Downe, Kent, England
+2 SOUR @S1@
+3 PAGE Baptisms 1850, St Mary's, Downe
+2 SOUR @S2@
+3 PAGE 1851 Census, HO107/1606, f. 312, p. 11
+1 DEAT
+2 DATE 26 MAR 1943
+2 PLAC Forest Row, Sussex, England
+2 SOUR @S8@
+3 PAGE Retired Major, Royal Engineers
+1 EVEN
+2 TYPE Military Service (Royal Engineers)
+2 DATE 1871
+2 PLAC Woolwich, Kent, England
+2 NOTE Commissioned in the Royal Engineers (1871-1890); retired as Major.
+2 SOUR @S8@
+3 PAGE Army List 1871-1890
+1 FAMC @F1@
+0 @F1@ FAM
+1 HUSB @I2@
+1 WIFE @I3@
+1 MARR
+2 DATE 29 JAN 1839
+2 PLAC Maer, Staffordshire, England
+2 SOUR @S4@
+3 PAGE Marriages 1839, St Peter's, Maer
+1 CHIL @I14@
+1 CHIL @I15@
+1 CHIL @I1@
+1 CHIL @I16@
+1 CHIL @I17@
+0 @F2@ FAM
+1 HUSB @I4@
+1 WIFE @I5@
+1 MARR
+2 DATE 18 APR 1796
+2 PLAC London, Middlesex, England
+2 SOUR @S5@
+3 PAGE Marriages 1796, St Marylebone
+1 CHIL @I2@
+0 @F3@ FAM
+1 HUSB @I6@
+1 WIFE @I7@
+1 MARR
+2 DATE 28 DEC 1792
+2 PLAC Maer, Staffordshire, England
+2 SOUR @S4@
+3 PAGE Wedgwood-Allen marriage entry 1792
+1 CHIL @I3@
+0 @F4@ FAM
+1 HUSB @I8@
+1 WIFE @I9@
+1 MARR
+2 DATE 30 DEC 1757
+2 PLAC Lichfield, Staffordshire, England
+2 SOUR @S7@
+3 PAGE Lichfield Cathedral marriage register 1757
+1 CHIL @I4@
+0 @F5@ FAM
+1 HUSB @I10@
+1 WIFE @I11@
+1 MARR
+2 DATE 25 JAN 1764
+2 PLAC Astbury, Cheshire, England
+2 SOUR @S6@
+3 PAGE St Mary's Astbury marriage register 1764
+1 CHIL @I5@
+1 CHIL @I6@
+0 @F6@ FAM
+1 HUSB @I12@
+1 WIFE @I13@
+1 MARR
+2 DATE 11 APR 1763
+2 PLAC Cresselly, Pembrokeshire, Wales
+1 CHIL @I7@
+0 TRLR

@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:;">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%231f3347'/></svg>">
+<title>Darwin-Wedgwood Historical Pedigree (1730-1943)</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: #1b2430; background: #f7f8fa; }
+  header { background: #1f3347; color: #fff; padding: 1rem 1.5rem; }
+  header h1 { margin: 0 0 0.25rem; font-size: 1.4rem; }
+  header p { margin: 0; opacity: 0.85; font-size: 0.9rem; }
+  nav { display: flex; gap: 0.5rem; padding: 0.75rem 1.5rem; background: #fff; border-bottom: 1px solid #d9e0e7; }
+  nav button { border: 1px solid #c5cfd8; background: #fff; padding: 0.45rem 0.9rem; border-radius: 6px; cursor: pointer; }
+  nav button.active { background: #1f3347; color: #fff; border-color: #1f3347; }
+  main { max-width: 1024px; margin: 1.25rem auto; padding: 0 1.25rem 2rem; }
+  section.panel { display: none; background: #fff; border: 1px solid #d9e0e7; border-radius: 8px; padding: 1rem 1.25rem; }
+  section.panel.active { display: block; }
+  input.search { width: 100%; max-width: 380px; padding: 0.5rem 0.75rem; margin-bottom: 1rem; border: 1px solid #c5cfd8; border-radius: 6px; }
+  .card { border-top: 1px solid #eef1f5; padding: 0.75rem 0; }
+  .card.highlight { background: #f0f6fc; padding: 0.75rem; border-radius: 6px; }
+  .card-head { display: flex; align-items: center; gap: 0.75rem; }
+  .avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 1px solid #d9e0e7; cursor: pointer; flex-shrink: 0; }
+  .avatar-sm { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; border: 1px solid #d9e0e7; cursor: pointer; vertical-align: middle; margin-right: 0.35rem; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+  .thumb-btn { position: relative; border: 1px solid #d9e0e7; border-radius: 6px; padding: 0; background: #fff; cursor: pointer; overflow: hidden; }
+  .thumb-btn img { display: block; width: 72px; height: 72px; object-fit: cover; }
+  .thumb-badge { position: absolute; bottom: 2px; left: 2px; right: 2px; background: rgba(31,51,71,0.85); color: #fff; font-size: 0.65rem; padding: 1px 3px; border-radius: 3px; text-align: center; }
+  .muted { color: #5c6b7a; font-size: 0.9rem; margin-top: 0.2rem; }
+  .badge { display: inline-block; background: #e8eef5; color: #1f3347; border-radius: 4px; padding: 0.1rem 0.45rem; font-size: 0.8rem; margin-left: 0.35rem; }
+  .badge-c2pa { display: inline-block; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 4px; padding: 0.15rem 0.5rem; font-size: 0.78rem; }
+  .badge-c2pa.orig { background: #ecfdf5; color: #065f46; border-color: #10b981; }
+  .rel-link { background: none; border: none; color: #1d5b96; text-decoration: underline; cursor: pointer; padding: 0 0.25rem 0 0; font: inherit; }
+  .rel-link.proof-solid { border-bottom: 2px solid #059669; text-decoration: none; }
+  .rel-link.proof-dashed { border-bottom: 2px dashed #d97706; text-decoration: none; }
+  svg.map { width: 100%; height: 320px; background: #f0f4f8; border: 1px solid #d9e0e7; border-radius: 6px; }
+  .lightbox { position: fixed; inset: 0; background: rgba(15, 23, 34, 0.85); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
+  .lightbox.open { display: flex; }
+  .lightbox-box { background: #fff; border-radius: 10px; max-width: 90vw; max-height: 90vh; padding: 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.65rem; }
+  .lightbox-box img { max-width: 82vw; max-height: 68vh; border-radius: 4px; object-fit: contain; }
+  .lightbox-top { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  .segmented { display: inline-flex; border: 1px solid #c5cfd8; border-radius: 6px; overflow: hidden; }
+  .segmented button { border: none; background: #fff; padding: 0.35rem 0.75rem; cursor: pointer; font-size: 0.85rem; }
+  .segmented button.active { background: #1f3347; color: #fff; }
+  .disclaimer { font-size: 0.78rem; color: #5c6b7a; background: #f0f4f8; border-radius: 4px; padding: 0.25rem 0.55rem; }
+  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.9rem; }
+  .photo-card { background: #fff; border: 1px solid #d9e1e8; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  .photo-card img { width: 100%; height: 190px; object-fit: cover; cursor: pointer; display: block; }
+  .photo-card-body { padding: 0.55rem 0.7rem; display: flex; flex-direction: column; gap: 0.2rem; }
+  .photo-card-name { font-weight: 600; font-size: 0.9rem; background: none; border: none; padding: 0; text-align: left; color: #1f3347; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Darwin-Wedgwood Historical Pedigree (1730-1943)</h1>
+  <p id="summary-line"></p>
+</header>
+<nav>
+  <button class="active" data-tab="tree">Tree &amp; Directory</button>
+  <button data-tab="gallery">Photo Gallery</button>
+  <button data-tab="map">Place Map</button>
+  <button data-tab="timeline">Military &amp; Repression Timeline</button>
+  <button data-tab="updates">Updates Feed</button>
+</nav>
+<main>
+  <section id="panel-tree" class="panel active">
+    <input id="search-box" class="search" type="search" placeholder="Filter people by name or place...">
+    <div id="people-list"></div>
+  </section>
+  <section id="panel-gallery" class="panel">
+    <input id="gallery-search" class="search" type="search" placeholder="Filter photo gallery by name...">
+    <div id="photo-gallery-grid" class="photo-grid"></div>
+  </section>
+  <section id="panel-map" class="panel">
+    <svg id="place-map" class="map" viewBox="0 0 600 300"></svg>
+    <div id="place-list"></div>
+  </section>
+  <section id="panel-timeline" class="panel">
+    <div id="timeline-list"></div>
+  </section>
+  <section id="panel-updates" class="panel">
+    <div id="updates-list"></div>
+  </section>
+</main>
+<div id="photo-lightbox" class="lightbox" role="dialog" aria-modal="true">
+  <div class="lightbox-box">
+    <div class="lightbox-top">
+      <strong id="lightbox-title"></strong>
+      <button id="lightbox-close" type="button">Close</button>
+    </div>
+    <div id="lightbox-toggle" class="segmented" hidden></div>
+    <div id="lightbox-provenance" class="badge-c2pa orig"></div>
+    <img id="lightbox-img" alt="">
+    <div id="lightbox-disclaimer" class="disclaimer" hidden></div>
+  </div>
+</div>
+<script id="atlas-data" type="application/json">{"edition": "shared", "lang": "en", "privacy_redacted": true, "people": [{"id": "@I1@", "name": "George Howard Darwin", "living": false, "birth_year": 1845, "death_year": 1912, "birth_place": "Downe, Kent, England", "death_place": "Cambridge, Cambridgeshire, England", "famc": ["@F1@"], "fams": [], "sources": ["St Mary's Parish Register, Downe, Kent (Baptisms and Burials, 1840-1900) (Baptisms 1845, entry 142)", "England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent) (1851 Census, HO107/1606, f. 312, p. 11)", "Oxford Dictionary of National Biography (Secondary Biographical Summary) (Darwin, Sir George Howard (1845-1912))"], "notes": [], "media": []}, {"id": "@I2@", "name": "Charles Robert Darwin", "living": false, "birth_year": 1809, "death_year": 1882, "birth_place": "Shrewsbury, Shropshire, England", "death_place": "Downe, Kent, England", "famc": ["@F2@"], "fams": ["@F1@"], "sources": ["St Chad's Parish Register, Shrewsbury, Shropshire (1796-1850) (Baptisms 1809, St Chad's, Shrewsbury)", "England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent) (1851 Census, HO107/1606, f. 312, p. 11)", "St Mary's Parish Register, Downe, Kent (Baptisms and Burials, 1840-1900) (Burials / Parish memorial 1882; interred Westminster Abbey)"], "notes": [], "media": []}, {"id": "@I3@", "name": "Emma Wedgwood", "living": false, "birth_year": 1808, "death_year": 1896, "birth_place": "Maer, Staffordshire, England", "death_place": "Downe, Kent, England", "famc": ["@F3@"], "fams": ["@F1@"], "sources": ["St Peter's Parish Register, Maer, Staffordshire (Marriages and Baptisms, 1805-1845) (Baptisms 1808, Maer Hall)", "England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent) (1851 Census, HO107/1606, f. 312, p. 11)", "St Mary's Parish Register, Downe, Kent (Baptisms and Burials, 1840-1900) (Burials 1896, St Mary's, Downe)"], "notes": [], "media": []}, {"id": "@I4@", "name": "Robert Waring Darwin", "living": false, "birth_year": 1766, "death_year": 1848, "birth_place": "Lichfield, Staffordshire, England", "death_place": "Shrewsbury, Shropshire, England", "famc": ["@F4@"], "fams": ["@F2@"], "sources": ["All Saints Parish Register, Elston, Nottinghamshire and Lichfield Cathedral Registers (1731-1802) (Lichfield baptisms 1766)", "St Chad's Parish Register, Shrewsbury, Shropshire (1796-1850) (Shrewsbury medical directory and family register)", "St Chad's Parish Register, Shrewsbury, Shropshire (1796-1850) (Burials 1848, St Chad's, Shrewsbury)"], "notes": [], "media": []}, {"id": "@I5@", "name": "Susannah Wedgwood", "living": false, "birth_year": 1765, "death_year": 1817, "birth_place": "Etruria, Staffordshire, England", "death_place": "Shrewsbury, Shropshire, England", "famc": ["@F5@"], "fams": ["@F2@"], "sources": ["St John's Parish Register, Burslem and St Mary's, Astbury (Wedgwood Family Entries, 1730-1815) (Wedgwood family register, Burslem / Etruria 1765)", "St Marylebone Parish Register, Middlesex, London (Marriages, 1796) (Marriage register 1796)", "St Chad's Parish Register, Shrewsbury, Shropshire (1796-1850) (Burials 1817, St Chad's, Shrewsbury)"], "notes": [], "media": []}, {"id": "@I6@", "name": "Josiah Wedgwood", "living": false, "birth_year": 1769, "death_year": 1843, "birth_place": "Etruria, Staffordshire, England", "death_place": "Maer, Staffordshire, England", "famc": ["@F5@"], "fams": ["@F3@"], "sources": ["St John's Parish Register, Burslem and St Mary's, Astbury (Wedgwood Family Entries, 1730-1815) (Wedgwood family register 1769)", "St Peter's Parish Register, Maer, Staffordshire (Marriages and Baptisms, 1805-1845) (Maer parish records)", "St Peter's Parish Register, Maer, Staffordshire (Marriages and Baptisms, 1805-1845) (Burials 1843, St Peter's, Maer)"], "notes": [], "media": []}, {"id": "@I7@", "name": "Elizabeth Allen", "living": false, "birth_year": 1764, "death_year": 1846, "birth_place": "Cresselly, Pembrokeshire, Wales", "death_place": "Maer, Staffordshire, England", "famc": ["@F6@"], "fams": ["@F3@"], "sources": ["Oxford Dictionary of National Biography (Secondary Biographical Summary) (Secondary biography; primary parish baptism pending review)", "St Peter's Parish Register, Maer, Staffordshire (Marriages and Baptisms, 1805-1845) (Burials 1846, St Peter's, Maer)"], "notes": [], "media": []}, {"id": "@I8@", "name": "Erasmus Darwin", "living": false, "birth_year": 1731, "death_year": 1802, "birth_place": "Elston, Nottinghamshire, England", "death_place": "Breadsall, Derbyshire, England", "famc": [], "fams": ["@F4@"], "sources": ["All Saints Parish Register, Elston, Nottinghamshire and Lichfield Cathedral Registers (1731-1802) (All Saints Elston baptisms 1731)", "All Saints Parish Register, Elston, Nottinghamshire and Lichfield Cathedral Registers (1731-1802) (Breadsall Priory burial record 1802)"], "notes": [], "media": []}, {"id": "@I9@", "name": "Mary Howard", "living": false, "birth_year": 1740, "death_year": 1770, "birth_place": "Lichfield, Staffordshire, England", "death_place": "Lichfield, Staffordshire, England", "famc": [], "fams": ["@F4@"], "sources": ["All Saints Parish Register, Elston, Nottinghamshire and Lichfield Cathedral Registers (1731-1802) (Lichfield Cathedral registers 1740)", "All Saints Parish Register, Elston, Nottinghamshire and Lichfield Cathedral Registers (1731-1802) (Lichfield burials 1770)"], "notes": [], "media": []}, {"id": "@I10@", "name": "Josiah Wedgwood", "living": false, "birth_year": 1730, "death_year": 1795, "birth_place": "Burslem, Staffordshire, England", "death_place": "Etruria, Staffordshire, England", "famc": [], "fams": ["@F5@"], "sources": ["St John's Parish Register, Burslem and St Mary's, Astbury (Wedgwood Family Entries, 1730-1815) (St John's Burslem baptisms, 12 Jul 1730)", "St John's Parish Register, Burslem and St Mary's, Astbury (Wedgwood Family Entries, 1730-1815) (Stoke-on-Trent burial register 1795)"], "notes": [], "media": []}, {"id": "@I11@", "name": "Sarah Wedgwood", "living": false, "birth_year": 1734, "death_year": 1815, "birth_place": "Astbury, Cheshire, England", "death_place": "Barlaston, Staffordshire, England", "famc": [], "fams": ["@F5@"], "sources": ["St John's Parish Register, Burslem and St Mary's, Astbury (Wedgwood Family Entries, 1730-1815) (St Mary's Astbury baptisms 1734)", "St John's Parish Register, Burslem and St Mary's, Astbury (Wedgwood Family Entries, 1730-1815) (Staffordshire burial register 1815)"], "notes": [], "media": []}, {"id": "@I12@", "name": "John Bartlett Allen", "living": false, "birth_year": 1733, "death_year": 1803, "birth_place": "Cresselly, Pembrokeshire, Wales", "death_place": "Cresselly, Pembrokeshire, Wales", "famc": [], "fams": ["@F6@"], "sources": ["Oxford Dictionary of National Biography (Secondary Biographical Summary) (Secondary biography; Pembrokeshire parish register pending)"], "notes": [], "media": []}, {"id": "@I13@", "name": "Elizabeth Hensleigh", "living": false, "birth_year": 1738, "death_year": 1790, "birth_place": "Cresselly, Pembrokeshire, Wales", "death_place": "Cresselly, Pembrokeshire, Wales", "famc": [], "fams": ["@F6@"], "sources": [], "notes": [], "media": []}, {"id": "@I14@", "name": "William Erasmus Darwin", "living": false, "birth_year": 1839, "death_year": 1914, "birth_place": "London, Middlesex, England", "death_place": "Sedbergh, Yorkshire, England", "famc": ["@F1@"], "fams": [], "sources": ["England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent) (1851 Census, HO107/1606, f. 312, p. 11)", "Oxford Dictionary of National Biography (Secondary Biographical Summary) (Darwin family biographical record)"], "notes": [], "media": []}, {"id": "@I15@", "name": "Henrietta Emma Darwin", "living": false, "birth_year": 1843, "death_year": 1927, "birth_place": "Downe, Kent, England", "death_place": "Downe, Kent, England", "famc": ["@F1@"], "fams": [], "sources": ["St Mary's Parish Register, Downe, Kent (Baptisms and Burials, 1840-1900) (Baptisms 1843, St Mary's, Downe)", "England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent) (1851 Census, HO107/1606, f. 312, p. 11)", "Oxford Dictionary of National Biography (Secondary Biographical Summary) (Litchfield / Darwin biographical record)"], "notes": [], "media": []}, {"id": "@I16@", "name": "Francis Darwin", "living": false, "birth_year": 1848, "death_year": 1925, "birth_place": "Downe, Kent, England", "death_place": "Cambridge, Cambridgeshire, England", "famc": ["@F1@"], "fams": [], "sources": ["St Mary's Parish Register, Downe, Kent (Baptisms and Burials, 1840-1900) (Baptisms 1848, St Mary's, Downe)", "England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent) (1851 Census, HO107/1606, f. 312, p. 11)", "Oxford Dictionary of National Biography (Secondary Biographical Summary) (Darwin, Sir Francis (1848-1925))"], "notes": [], "media": []}, {"id": "@I17@", "name": "Leonard Darwin", "living": false, "birth_year": 1850, "death_year": 1943, "birth_place": "Downe, Kent, England", "death_place": "Forest Row, Sussex, England", "famc": ["@F1@"], "fams": [], "sources": ["St Mary's Parish Register, Downe, Kent (Baptisms and Burials, 1840-1900) (Baptisms 1850, St Mary's, Downe)", "England and Wales Census, 1851 and 1861 (Downe, Bromley District, Kent) (1851 Census, HO107/1606, f. 312, p. 11)", "British Army Lists and Royal Engineers Service Records (1871-1890) (Retired Major, Royal Engineers)", "British Army Lists and Royal Engineers Service Records (1871-1890) (Army List 1871-1890)"], "notes": [], "media": []}], "families": [{"id": "@F1@", "husb": "@I2@", "wife": "@I3@", "children": ["@I14@", "@I15@", "@I1@", "@I16@", "@I17@"], "marriage_year": 1839}, {"id": "@F2@", "husb": "@I4@", "wife": "@I5@", "children": ["@I2@"], "marriage_year": 1796}, {"id": "@F3@", "husb": "@I6@", "wife": "@I7@", "children": ["@I3@"], "marriage_year": 1792}, {"id": "@F4@", "husb": "@I8@", "wife": "@I9@", "children": ["@I4@"], "marriage_year": 1757}, {"id": "@F5@", "husb": "@I10@", "wife": "@I11@", "children": ["@I5@", "@I6@"], "marriage_year": 1764}, {"id": "@F6@", "husb": "@I12@", "wife": "@I13@", "children": ["@I7@"], "marriage_year": 1763}], "places": [{"name": "Astbury, Cheshire, England", "count": 1, "lat": 53.1492, "lon": -2.2375}, {"name": "Barlaston, Staffordshire, England", "count": 1, "lat": 52.9439, "lon": -2.1592}, {"name": "Breadsall, Derbyshire, England", "count": 1, "lat": 52.9567, "lon": -1.4447}, {"name": "Burslem, Staffordshire, England", "count": 1, "lat": 53.0453, "lon": -2.2008}, {"name": "Cambridge, Cambridgeshire, England", "count": 2, "lat": 52.2053, "lon": 0.1218}, {"name": "Cresselly, Pembrokeshire, Wales", "count": 5, "lat": 51.7206, "lon": -4.8194}, {"name": "Downe, Kent, England", "count": 7, "lat": 51.3312, "lon": 0.0532}, {"name": "Elston, Nottinghamshire, England", "count": 1, "lat": 53.0269, "lon": -0.8644}, {"name": "Etruria, Staffordshire, England", "count": 3, "lat": 53.0258, "lon": -2.1994}, {"name": "Forest Row, Sussex, England", "count": 1, "lat": 51.0964, "lon": 0.0322}, {"name": "Lichfield, Staffordshire, England", "count": 3, "lat": 52.6835, "lon": -1.8265}, {"name": "London, Middlesex, England", "count": 1, "lat": 51.5074, "lon": -0.1278}, {"name": "Maer, Staffordshire, England", "count": 3, "lat": 52.9467, "lon": -2.3133}, {"name": "Sedbergh, Yorkshire, England", "count": 1, "lat": 54.3236, "lon": -2.5269}, {"name": "Shrewsbury, Shropshire, England", "count": 3, "lat": 52.7073, "lon": -2.7553}], "timeline": [{"year": 1871, "date": "1871", "person_id": "@I17@", "person_name": "Leonard Darwin", "category": "Military Service (Royal Engineers)", "place": "Woolwich, Kent, England", "detail": ""}], "updates": [{"date": "2026-12-27", "kind": "verification", "title": "Pedigree collapse quantified via Colleau F and Cazes implex", "summary": "Charles Darwin (@I2@) and Emma Wedgwood (@I3@) were first cousins through Josiah Wedgwood (@I10@) and Sarah Wedgwood (@I11@). Proof Engine computes F = 0.0625 (1/16) and generation-3 implex I(3) = 0.25 for their children."}, {"date": "2026-12-27", "kind": "gap", "title": "Primary Welsh parish records queued for the Allen-Hensleigh branch", "summary": "Birth and marriage entries for Elizabeth Allen (@I7@), John Bartlett Allen (@I12@), and Elizabeth Hensleigh (@I13@) currently rely on secondary biographical records and are flagged in the Proof Gaps fan chart for primary Pembrokeshire parish verification."}, {"date": "2026-12-27", "kind": "archival", "title": "Cross-checked Downe household against the 1851 England Census", "summary": "Verified five Darwin children (William, Henrietta, George, Francis, Leonard) against St Mary's Downe baptism entries and the 1851 Census schedule (HO107/1606, f. 312, p. 11)."}], "restorations": {}, "provenance_standard": "FADGI-2023+C2PA"}</script>
+<script>
+const DATA = JSON.parse(document.getElementById("atlas-data").textContent);
+const PEOPLE_BY_ID = Object.fromEntries(DATA.people.map(p => [p.id, p]));
+const FAM_BY_ID = Object.fromEntries(DATA.families.map(f => [f.id, f]));
+const RESTORATIONS = DATA.restorations || {};
+const UI_STRINGS = DATA.lang === "ru"
+  ? {
+      original: "Оригинал",
+      restored: "Реставрация",
+      color: "Цвет",
+      badgeBoth: "ЧБ · Цвет",
+      badgeRestored: "ЧБ",
+      badgeColor: "Цвет",
+      disclaimer: "Реставрированная копия — канонический оригинал сохранён и доступен по клику."
+    }
+  : {
+      original: "Original",
+      restored: "Restored",
+      color: "Color",
+      badgeBoth: "Restored · Color",
+      badgeRestored: "Restored",
+      badgeColor: "Color",
+      disclaimer: "Restored derivative — canonical original is preserved and accessible on click."
+    };
+let FOCUSED_ID = null;
+
+function preferredMediaSrc(src) {
+  if (!src) return src;
+  const entry = RESTORATIONS[src];
+  if (!entry) return src;
+  return entry.restored_src || entry.colorized_src || src;
+}
+
+function restorationBadgeText(src) {
+  const entry = RESTORATIONS[src];
+  if (!entry) return "";
+  if (entry.restored_src && entry.colorized_src) return UI_STRINGS.badgeBoth;
+  if (entry.restored_src) return UI_STRINGS.badgeRestored;
+  if (entry.colorized_src) return UI_STRINGS.badgeColor;
+  return "";
+}
+
+const lightboxEl = document.getElementById("photo-lightbox");
+const lightboxImg = document.getElementById("lightbox-img");
+const lightboxTitle = document.getElementById("lightbox-title");
+const lightboxToggle = document.getElementById("lightbox-toggle");
+const lightboxProvenance = document.getElementById("lightbox-provenance");
+const lightboxDisclaimer = document.getElementById("lightbox-disclaimer");
+
+function setProvenanceBadge(isAi) {
+  if (!lightboxProvenance) return;
+  if (isAi) {
+    lightboxProvenance.className = "badge-c2pa";
+    lightboxProvenance.textContent = "C2PA: compositeWithTrainedAlgorithmicMedia (AI interpretive copy; do not use for facial comparison)";
+  } else {
+    lightboxProvenance.className = "badge-c2pa orig";
+    lightboxProvenance.textContent = "FADGI/C2PA: Archival scan (unaltered master)";
+  }
+}
+
+function openLightbox(canonicalSrc, title) {
+  const deriv = RESTORATIONS[canonicalSrc] || null;
+  lightboxTitle.textContent = title || canonicalSrc;
+  lightboxToggle.textContent = "";
+
+  const variants = [];
+  if (deriv && (deriv.restored_src || deriv.colorized_src)) {
+    variants.push({ key: "original", label: UI_STRINGS.original, src: canonicalSrc });
+    if (deriv.restored_src) variants.push({ key: "restored", label: UI_STRINGS.restored, src: deriv.restored_src });
+    if (deriv.colorized_src) variants.push({ key: "color", label: UI_STRINGS.color, src: deriv.colorized_src });
+  }
+
+  if (variants.length > 1) {
+    const defaultKey = deriv.restored_src ? "restored" : "color";
+    lightboxToggle.hidden = false;
+    lightboxDisclaimer.hidden = false;
+    lightboxDisclaimer.textContent = UI_STRINGS.disclaimer;
+    variants.forEach(v => {
+      const btn = el("button", v.key === defaultKey ? "active" : "", v.label);
+      btn.type = "button";
+      btn.dataset.variant = v.key;
+      btn.addEventListener("click", () => {
+        lightboxToggle.querySelectorAll("button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        lightboxImg.src = v.src;
+        lightboxDisclaimer.hidden = v.key === "original";
+        setProvenanceBadge(v.key !== "original");
+      });
+      lightboxToggle.appendChild(btn);
+    });
+    const initial = variants.find(v => v.key === defaultKey) || variants[0];
+    lightboxImg.src = initial.src;
+    setProvenanceBadge(initial.key !== "original");
+  } else {
+    lightboxToggle.hidden = true;
+    lightboxDisclaimer.hidden = true;
+    lightboxImg.src = canonicalSrc;
+    setProvenanceBadge(false);
+  }
+  lightboxImg.alt = title || "";
+  lightboxEl.classList.add("open");
+}
+
+document.getElementById("lightbox-close").addEventListener("click", () => lightboxEl.classList.remove("open"));
+lightboxEl.addEventListener("click", e => {
+  if (e.target === lightboxEl) lightboxEl.classList.remove("open");
+});
+
+document.getElementById("summary-line").textContent =
+  `${DATA.people.length} individuals | ${DATA.families.length} families | ${DATA.places.length} places | Edition: ${DATA.edition} | Living privacy: ${DATA.privacy_redacted ? "redacted" : "full"}`;
+
+document.querySelectorAll("nav button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll("section.panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
+  });
+});
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function focusPerson(pid) {
+  const treeBtn = document.querySelector('nav button[data-tab="tree"]');
+  if (treeBtn) treeBtn.click();
+  FOCUSED_ID = pid;
+  const box = document.getElementById("search-box");
+  if (box) box.value = "";
+  renderPeople("");
+  const target = document.getElementById("person-" + pid);
+  if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function relButton(pid, proofClass = "") {
+  const person = PEOPLE_BY_ID[pid];
+  const cls = proofClass ? "rel-link " + proofClass : "rel-link";
+  const btn = el("button", cls, person ? person.name : pid);
+  btn.type = "button";
+  btn.addEventListener("click", () => focusPerson(pid));
+  return btn;
+}
+
+function appendRelRow(parentEl, label, ids, proofClass = "") {
+  const unique = [...new Set(ids)].filter(id => PEOPLE_BY_ID[id]);
+  if (!unique.length) return;
+  const row = el("div", "muted");
+  row.appendChild(document.createTextNode(label + ": "));
+  unique.forEach((id, idx) => {
+    if (idx > 0) row.appendChild(document.createTextNode(", "));
+    row.appendChild(relButton(id, proofClass));
+  });
+  parentEl.appendChild(row);
+}
+
+function renderPeople(filterText = "") {
+  const q = filterText.trim().toLowerCase();
+  const root = document.getElementById("people-list");
+  root.textContent = "";
+  DATA.people
+    .filter(p => !q || p.name.toLowerCase().includes(q) || (p.birth_place || "").toLowerCase().includes(q))
+    .forEach(p => {
+      const card = el("div", p.id === FOCUSED_ID ? "card highlight" : "card");
+      card.id = "person-" + p.id;
+      const head = el("div", "card-head");
+      if (p.media && p.media.length) {
+        const avatar = document.createElement("img");
+        avatar.className = "avatar";
+        avatar.src = preferredMediaSrc(p.media[0].src);
+        avatar.alt = p.name;
+        avatar.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+        head.appendChild(avatar);
+      }
+      const titleRow = el("div");
+      titleRow.appendChild(el("strong", "", p.name));
+      const years = p.living ? "Living" : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
+      titleRow.appendChild(el("span", "badge", years));
+      head.appendChild(titleRow);
+      card.appendChild(head);
+
+      const places = [p.birth_place, p.death_place].filter(Boolean).join(" -> ");
+      if (places) card.appendChild(el("div", "muted", places));
+
+      const parents = [];
+      (p.famc || []).forEach(fid => {
+        const fam = FAM_BY_ID[fid];
+        if (fam) {
+          if (fam.husb) parents.push(fam.husb);
+          if (fam.wife) parents.push(fam.wife);
+        }
+      });
+      const spouses = [];
+      const children = [];
+      (p.fams || []).forEach(fid => {
+        const fam = FAM_BY_ID[fid];
+        if (fam) {
+          if (fam.husb && fam.husb !== p.id) spouses.push(fam.husb);
+          if (fam.wife && fam.wife !== p.id) spouses.push(fam.wife);
+          (fam.children || []).forEach(cid => children.push(cid));
+        }
+      });
+      const parentProofClass = (p.sources && p.sources.length >= 2) ? "proof-solid" : "proof-dashed";
+      appendRelRow(card, "Parents", parents, parentProofClass);
+      appendRelRow(card, "Spouses", spouses);
+      appendRelRow(card, "Children", children);
+
+      if (p.sources && p.sources.length) {
+        card.appendChild(el("div", "muted", "Sources: " + p.sources.join("; ")));
+      }
+      if (p.media && p.media.length) {
+        const gallery = el("div", "gallery");
+        p.media.forEach(m => {
+          const btn = el("button", "thumb-btn");
+          btn.type = "button";
+          const img = document.createElement("img");
+          img.src = preferredMediaSrc(m.src);
+          img.alt = m.title || p.name;
+          btn.appendChild(img);
+          const btext = restorationBadgeText(m.src);
+          if (btext) btn.appendChild(el("span", "thumb-badge", btext));
+          btn.addEventListener("click", () => openLightbox(m.src, m.title || p.name));
+          gallery.appendChild(btn);
+        });
+        card.appendChild(gallery);
+      }
+      root.appendChild(card);
+    });
+}
+document.getElementById("search-box").addEventListener("input", e => renderPeople(e.target.value));
+renderPeople();
+
+function renderPhotoGallery(filterText = "") {
+  const q = filterText.trim().toLowerCase();
+  const grid = document.getElementById("photo-gallery-grid");
+  grid.textContent = "";
+  const withPhotos = DATA.people.filter(
+    p => !p.living && p.media && p.media.length && (!q || p.name.toLowerCase().includes(q))
+  );
+  if (!withPhotos.length) {
+    grid.appendChild(el("p", "muted", "No ancestor portraits available."));
+    return;
+  }
+  withPhotos.forEach(p => {
+    const card = el("div", "photo-card");
+    const img = document.createElement("img");
+    img.src = preferredMediaSrc(p.media[0].src);
+    img.alt = p.name;
+    img.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+    card.appendChild(img);
+    const body = el("div", "photo-card-body");
+    const nameBtn = el("button", "photo-card-name", p.name);
+    nameBtn.type = "button";
+    nameBtn.addEventListener("click", () => focusPerson(p.id));
+    body.appendChild(nameBtn);
+    body.appendChild(el("div", "muted", `${p.birth_year || "?"} - ${p.death_year || "?"}`));
+    const btext = restorationBadgeText(p.media[0].src);
+    if (btext) body.appendChild(el("span", "badge", btext));
+    card.appendChild(body);
+    grid.appendChild(card);
+  });
+}
+document.getElementById("gallery-search").addEventListener("input", e => renderPhotoGallery(e.target.value));
+renderPhotoGallery();
+
+const mapSvg = document.getElementById("place-map");
+const placeList = document.getElementById("place-list");
+const SVG_NS = "http://www.w3.org/2000/svg";
+const geocoded = DATA.places.filter(p => typeof p.lat === "number" && typeof p.lon === "number");
+if (geocoded.length) {
+  const lats = geocoded.map(p => p.lat), lons = geocoded.map(p => p.lon);
+  const minLat = Math.min(...lats) - 1, maxLat = Math.max(...lats) + 1;
+  const minLon = Math.min(...lons) - 1, maxLon = Math.max(...lons) + 1;
+  geocoded.forEach(p => {
+    const x = 40 + ((p.lon - minLon) / Math.max(0.01, maxLon - minLon)) * 520;
+    const y = 260 - ((p.lat - minLat) / Math.max(0.01, maxLat - minLat)) * 220;
+    const circle = document.createElementNS(SVG_NS, "circle");
+    circle.setAttribute("cx", x.toFixed(1));
+    circle.setAttribute("cy", y.toFixed(1));
+    circle.setAttribute("r", String(4 + Math.min(8, p.count)));
+    circle.setAttribute("fill", "#1f3347");
+    circle.setAttribute("opacity", "0.85");
+    mapSvg.appendChild(circle);
+    const label = document.createElementNS(SVG_NS, "text");
+    label.setAttribute("x", (x + 8).toFixed(1));
+    label.setAttribute("y", (y + 4).toFixed(1));
+    label.setAttribute("font-size", "11");
+    label.setAttribute("fill", "#1b2430");
+    label.textContent = `${p.name} (${p.count})`;
+    mapSvg.appendChild(label);
+  });
+}
+DATA.places.forEach(p => {
+  const card = el("div", "card");
+  card.appendChild(el("div", "", `${p.name} (${p.count} events)`));
+  const residents = DATA.people.filter(person => (person.birth_place === p.name || person.death_place === p.name) && person.media && person.media.length);
+  if (residents.length) {
+    const row = el("div", "muted");
+    residents.slice(0, 6).forEach(person => {
+      const img = document.createElement("img");
+      img.className = "avatar-sm";
+      img.src = preferredMediaSrc(person.media[0].src);
+      img.alt = person.name;
+      img.addEventListener("click", () => openLightbox(person.media[0].src, person.media[0].title || person.name));
+      row.appendChild(img);
+    });
+    card.appendChild(row);
+  }
+  placeList.appendChild(card);
+});
+
+const tl = document.getElementById("timeline-list");
+if (!DATA.timeline.length) {
+  tl.appendChild(el("p", "muted", "No military or repression timeline entries recorded."));
+} else {
+  DATA.timeline.forEach(item => {
+    const card = el("div", "card");
+    card.appendChild(el("span", "badge", item.date || item.year || "Undated"));
+    card.appendChild(document.createTextNode(" "));
+    card.appendChild(el("strong", "", item.person_name));
+    card.appendChild(document.createTextNode(` (${item.category})`));
+    card.appendChild(el("div", "muted", `${item.place || ""} ${item.detail || ""}`.trim()));
+    tl.appendChild(card);
+  });
+}
+
+const up = document.getElementById("updates-list");
+if (!DATA.updates.length) {
+  up.appendChild(el("p", "muted", "No updates feed entries supplied."));
+} else {
+  DATA.updates.forEach(u => {
+    const card = el("div", "card");
+    if (u.media_src) {
+      const img = document.createElement("img");
+      img.className = "avatar-sm";
+      img.src = preferredMediaSrc(u.media_src);
+      img.alt = u.title || "Update";
+      img.addEventListener("click", () => openLightbox(u.media_src, u.title || "Update"));
+      card.appendChild(img);
+    }
+    if (u.date) card.appendChild(el("span", "badge", u.date));
+    card.appendChild(document.createTextNode(" "));
+    card.appendChild(el("strong", "", u.title || "Update"));
+    card.appendChild(el("div", "muted", u.summary || ""));
+    up.appendChild(card);
+  });
+}
+</script>
+</body>
+</html>

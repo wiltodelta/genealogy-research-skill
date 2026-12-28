@@ -32,6 +32,7 @@ research_log.json
 updates_log.json
 media-manifest.json
 !tests/fixtures/**
+!examples/**
 *.bak
 *.before-patch.*
 *.gramps.xml

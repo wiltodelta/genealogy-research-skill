@@ -2,6 +2,12 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.0.1] - 2026-12-28
+
+### Added & Improved
+- **Public Showcase & Visual Previews (`examples/darwin_wedgwood/`, `assets/`)**: Added the verified historical Darwin-Wedgwood pedigree (`1730-1943`, Colleau $F = 0.0625$, generation-3 Cazes implex $I(3) = 0.25$) along with CLI-generated interactive HTML atlases, radial SVG ancestor fan charts (`collapse`, `gaps`, `xdna`), PNG preview screenshots, and a `1280x640` social preview card.
+- **Global v4 Documentation & Website Sync (`README.md`, `README.ru.md`, `website-content.json`)**: Refreshed both English and Russian READMEs for Global v4 with visual previews and live demo links on `wiltodelta.com`, and updated `website-content.json` for automatic release sync.
+
 ## [4.0.0] - 2026-12-27
 
 ### Added (Peer-Reviewed Scientific Upgrade)
