@@ -74,3 +74,11 @@ When transcribing a handwritten scan with a vision-language model:
 - **Hebrew / Yiddish Gravestones & Metrical Books:** Read right-to-left; abbreviations `פ״נ` (*Po Nikbar*, here lies), `תנצב״ה` (closing blessing), `בן`/`בת` (son/daughter of), `הלוי`/`הכהן` (Levite/Kohen); decode Hebrew gematria years with `scripts/gedcom_tool.py calendar <year> --to hebrew-gematria`.
 - **Church Slavonic Numerals (16th-18th c. Russian registers):** Decode Byzantine Anno Mundi years (e.g. `҂зрчз` = 7197 AM = 1688/1689 CE) with `scripts/gedcom_tool.py calendar <numeral> --to cyrillic-numeral`.
 - **Ottoman Turkish / CJK Genealogies:** Ottoman *Nüfus Defterleri* use Arabic script with *Rika*/*Siyaqat* numerals; Chinese *Jiapu*, Japanese *Koseki*, and Korean *Jokbo* read top-to-bottom, right-to-left in vertical columns and list generational poem characters (*Zibei*/*Dollimja*).
+
+
+## Peer-Reviewed HTR vs. VLM Routing, CATMuS & Post-OCR Discipline (v4.0)
+
+- **Route by script difficulty (Humphries et al. 2024; Crosilla et al. 2025; arXiv:2508.11499):** Frontier VLMs are competitive on legible 18th-19th c. English prose (~5.7-7.0% CER), but degrade severely (>20-60% CER) on dense early-modern Latin, Kurrent, Secretary Hand, pre-reform Cyrillic cursive, Ottoman, medieval Hebrew, and CJK Kuzushiji. Use fine-tuned specialized HTR (**PyLaia / Kraken / Transkribus / NAF Cyrillic / DAN**) for homogeneous multi-page non-English registers.
+- **Audit rare surnames separately from aggregate CER:** VLMs mask rare-surname hallucinations behind fluent prose (*DocHallu*). Always crop and visually verify proper nouns directly against the scan line.
+- **No unconstrained text-only LLM post-OCR correction (Boros et al., LaTeCH-CLfL 2024):** Off-the-shelf LLMs frequently degrade historical transcripts by modernizing valid archaic orthography or hallucinating anachronistic letters ("over-historicization"). Any correction must be image-conditioned and preserve surface orthography.
+- **CATMuS & PAGE/ALTO XML (Clérice et al., ICDAR 2024):** Transcribe graphematically without expanding abbreviations, normalize allographs (`u/v`, `i/j`), decompose to Unicode NFD, and store tabular registers with row/column layout preservation (POPP/SIMARA/DAN) rather than flat line OCR.

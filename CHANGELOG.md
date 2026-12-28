@@ -2,6 +2,24 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.0.0] - 2026-12-27
+
+### Added (Peer-Reviewed Scientific Upgrade)
+- **Historical Demography & Scalable DAG Engine (`scripts/demography.py`, `gedcom_tool.py`, `proof_engine.py`)**:
+  - Dual-tier crisp vs. fuzzy demographic validation (Woodfield et al. 2018): non-twin inter-birth intervals (`<240` d crisp error; `240-299` d or `>60` mo pre-1920 fuzzy warning), natural maternal sterility bounds (Eijkemans et al. 2014), homonymous sibling reuse, Hajnal-zone marriage norms, and multiple biological `FAMC` rejection.
+  - Corpus quality diagnostics in `validate`: Whipple's Index, ABCC, Myers' Blended Index, Fleury-Henry `MF/MO/EF/EO` family classes, pre-1900 infant mortality/sex-ratio completeness audit, and regional surname-stabilization cutoffs (1787/1804/1861/1875/1909/1934).
+  - $O(n)$-memory sparse Cholesky inbreeding $F$ (Colleau/Meuwissen-Luo) and per-generation implex $I(g)$ (Cazes & Cazes 1996) in `check`, plus Merge/Edit Risk Gate (`--force-risk` override) in `patch`.
+- **Household Record Linkage, BMPM & Factoid Prosopography (`match_score.py`, `proof_engine.py`)**:
+  - Two-step household-anchored linkage (`household-rank`, IPUMS MLP / ABE-EI pattern) resolving maiden-to-married surname transitions and co-resident children.
+  - Language-conditioned phonetic token sets (lightweight BMPM) and polyphyletic vs. monophyletic surname frequency priors (King & Jobling 2009).
+  - Two-layer `Factoid / Persona` dependency auditor (`gedcom_tool.py factoids`) detecting circular `derived_from` chains, unresolved claim conflicts, and zero-weight derivative/user-tree echo chambers.
+- **Population Genetics v2 (`dna_advanced.py`, `dna_triangulate.py`)**:
+  - Bhérer et al. (2017) 1.6x sex-specific recombination scaling + Caballero et al. (2019) gamma-renewal crossover interference in `banyan`.
+  - New CLI commands: `crest-2nd` (CREST + Bonsai 2nd-degree discriminator), `filter-ibd` (Durand/ancIBD/ERSA 2.0 pile-up mask), `ancestor-ibd` (DRUID interval union), `roh-audit` (`hapROH` consanguinity vs. endogamy), `npe-prior` (Larmuseau 2019 / Kaplanis 2018), and Helgason (2015) `--callable-bp` / `--palindromic-bp` Y-DNA TMRCA calibration.
+- **Atlas C2PA Provenance, Uncertainty & Protocols (`build_atlas.py`, `references/`)**:
+  - FADGI/C2PA provenance badges in photo lightbox (`Archival scan` vs. `compositeWithTrainedAlgorithmicMedia`), temporal uncertainty CSS, and raw SNP rsID zero-leakage gate in `verify_atlas_isolation`.
+  - Updated paleography (HTR-vs-VLM routing, CATMuS/NFD, no blind LLM post-OCR), photo-restoration (biometric comparison ban on AI copies), DNA, and diplomatics/ICD10h references.
+
 ## [3.2.0] - 2026-12-27
 
 ### Fixed & Hardened — Full-Repository Second-Opinion Council Audit

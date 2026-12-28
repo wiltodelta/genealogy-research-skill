@@ -181,3 +181,76 @@ def test_multilingual_slavic_hispanic_and_accept_gate() -> None:
     )
     assert sex_bad["decision"] == "reject-conflict"
     assert sex_bad["winner"] is None
+
+
+def test_bmpm_language_detection_polyphyletic_prior_and_household_linkage() -> None:
+    from scripts.match_score import (
+        bmpm_phonetic_tokens,
+        detect_name_language,
+        rank_household_candidates,
+        score_household_pair,
+    )
+
+    assert detect_name_language("Кузнецов") == "cyrillic"
+    assert detect_name_language("Szczepanski") == "polish"
+    assert detect_name_language("Schneider") == "german"
+    assert detect_name_language("Παπαδόπουλος") == "greek"
+    assert set(bmpm_phonetic_tokens("Schwartz")) & set(bmpm_phonetic_tokens("Shvarts"))
+
+    # Polyphyletic surname ("Ivanov") gets lower LLR weight than rare monophyletic surname ("Kutilin")
+    common_res = score_pair(
+        {"surname": "Ivanov", "given_name": "Petr", "birth_year": 1880},
+        {"surname": "Ivanov", "given_name": "Petr", "birth_year": 1880},
+    )
+    rare_res = score_pair(
+        {"surname": "Kutilin", "given_name": "Petr", "birth_year": 1880},
+        {"surname": "Kutilin", "given_name": "Petr", "birth_year": 1880},
+    )
+    assert common_res["fields"]["surname"]["polyphyletic_prior"] is True
+    assert rare_res["fields"]["surname"]["polyphyletic_prior"] is False
+    assert rare_res["fields"]["surname"]["weight"] > common_res["fields"]["surname"]["weight"]
+
+    # 2-step household linkage resolves spouse maiden->married surname shift + co-resident children
+    query_hh = {
+        "head": {
+            "given_name": "Dmitry",
+            "surname": "Kutilin",
+            "birth_year": 1898,
+            "birth_place": "Chizhovo",
+            "sex": "M",
+        },
+        "spouse": {"given_name": "Maria", "surname": "Vakhlamova", "birth_year": 1900, "sex": "F"},
+        "children": [
+            {"given_name": "Nikolai", "birth_year": 1925},
+            {"given_name": "Anna", "birth_year": 1928},
+        ],
+    }
+    cand_true = {
+        "id": "census_1939_match",
+        "head": {
+            "given_name": "Dmitry",
+            "surname": "Kutilin",
+            "birth_year": 1898,
+            "birth_place": "Chizhovo",
+            "sex": "M",
+        },
+        "spouse": {"given_name": "Maria", "surname": "Kutilina", "birth_year": 1900, "sex": "F"},
+        "children": [
+            {"given_name": "Nikolai", "birth_year": 1925},
+            {"given_name": "Anna", "birth_year": 1928},
+        ],
+    }
+    cand_decoy = {
+        "id": "census_1939_other",
+        "head": {"given_name": "Dmitry", "surname": "Kutilin", "birth_year": 1899, "birth_place": "Tula", "sex": "M"},
+        "spouse": {"given_name": "Elena", "surname": "Kutilina", "birth_year": 1903, "sex": "F"},
+        "children": [{"given_name": "Sergei", "birth_year": 1926}],
+    }
+    res = score_household_pair(query_hh, cand_true)
+    assert res["stage1_anchor"] is True
+    assert res["verdict"] == "strong-household-match"
+    assert len(res["matched_children"]) == 2
+
+    ranked = rank_household_candidates(query_hh, [cand_decoy, cand_true])
+    assert ranked["decision"] == "accept"
+    assert ranked["winner"] == "census_1939_match"

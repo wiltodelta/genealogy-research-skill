@@ -1,7 +1,7 @@
 {
   "name": "genealogy-research",
   "displayName": "Genealogy Research",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "description": "Global archival and genetic genealogy research skill (North America, UK/Ireland, Europe, ex-USSR, Latin America, Middle East, Asia, Africa, and diaspora) with GEDCOM 5.5.1/7.0, proof-chain auditing, probabilistic linkage, IIIF, DNA math, and privacy-safe HTML atlas.",
   "author": {
     "name": "wiltodelta",

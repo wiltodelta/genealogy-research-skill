@@ -60,15 +60,64 @@ def _poisson(rng: random.Random, lam: float) -> int:
     return k - 1
 
 
+# Bhérer et al. (2017) sex-specific autosomal recombination ratio (~1.60x female / male)
+MALE_MAP_SCALE = 0.77
+FEMALE_MAP_SCALE = 1.23
+# Housworth-Stahl / Gamma renewal crossover interference shape parameter (Caballero et al. 2019)
+DEFAULT_INTERFERENCE_NU = 2.63
+
+# Helgason et al. (2015, Nature Genetics) Y-MSY point mutation rates (mutations / bp / year)
+YDNA_RATE_NON_PAL_PPPY = 8.71e-10
+YDNA_RATE_PAL_PPPY = 7.37e-10
+# Cross-study calibration uncertainty band (Karmin 2015: 0.74e-9 .. Helgason 2015: 0.871e-9)
+YDNA_RATE_LOW_PPPY = 7.40e-10
+YDNA_RATE_HIGH_PPPY = 8.71e-10
+
+# ERSA 2.0 (Li et al. 2014) / Browning & Browning (2020) excess-IBD genomic pile-up windows (GRCh37 Mb)
+EXCESS_IBD_PILEUP_WINDOWS: tuple[tuple[str, float, float, str], ...] = (
+    ("2", 134.0, 138.0, "LCT/MCM6 selection sweep"),
+    ("6", 25.0, 35.0, "HLA / MHC complex"),
+    ("8", 7.0, 13.0, "8p23.1 polymorphic inversion"),
+    ("15", 20.0, 29.0, "15q11-q13 low-recombination/Prader-Willi"),
+    ("17", 41.0, 45.5, "17q21.31 inversion"),
+)
+
+# Stratified historical NPE / EPP priors per meiosis (Larmuseau et al. 2013, 2019; Kaplanis et al. 2018)
+NPE_PRIORS_PER_MEIOSIS: dict[str, float] = {
+    "rural_baseline": 0.0091,
+    "general_historical": 0.016,
+    "urban_19c_low_ses": 0.059,
+    "mtdna": 0.003,
+}
+
+
 def _meiosis_gamete(
     rng: random.Random,
     hap0: list[tuple[float, float, int]],
     hap1: list[tuple[float, float, int]],
     chrom_len: float,
+    *,
+    sex: str = "avg",
+    use_interference: bool = True,
+    interference_nu: float = DEFAULT_INTERFERENCE_NU,
 ) -> list[tuple[float, float, int]]:
-    """Recombine two parental haplotypes along one chromosome of length chrom_len (Morgans)."""
-    n_xo = _poisson(rng, chrom_len)
-    cuts = sorted(rng.random() * chrom_len for _ in range(n_xo))
+    """Recombine two parental haplotypes along one chromosome of length chrom_len (Morgans).
+
+    Supports Bhérer et al. (2017) sex-specific map scaling (1.6x F/M) and Caballero et al. (2019)
+    gamma-renewal crossover interference (reduces close-relative IBD SD by ~10.4% vs Poisson).
+    """
+    scale = FEMALE_MAP_SCALE if sex == "F" else (MALE_MAP_SCALE if sex == "M" else 1.0)
+    eff_len = chrom_len * scale
+    if use_interference and interference_nu > 1.0:
+        # Stationary gamma-renewal crossover process along [0, eff_len]
+        cuts: list[float] = []
+        pos = rng.random() * rng.gammavariate(interference_nu, 1.0 / interference_nu)
+        while pos < eff_len:
+            cuts.append(pos / scale)
+            pos += rng.gammavariate(interference_nu, 1.0 / interference_nu)
+    else:
+        n_xo = _poisson(rng, eff_len)
+        cuts = sorted((rng.random() * eff_len) / scale for _ in range(n_xo))
     boundaries = [0.0, *cuts, chrom_len]
     src_idx = rng.randint(0, 1)
     haps = (hap0, hap1)
@@ -173,26 +222,21 @@ def simulate_pedigree_cm(
         for pid in order:
             f_id, m_id = full_ped[pid]
             chroms: list[tuple[list[tuple[float, float, int]], list[tuple[float, float, int]]]] = []
+            a0_id, a1_id = next_allele, next_allele + 1
             if f_id is None or m_id is None:
-                a0_id, a1_id = next_allele, next_allele + 1
                 next_allele += 2
-                for clen in AUTOSOME_MORGANS:
-                    h0 = (
-                        _meiosis_gamete(rng, genomes[f_id][len(chroms)][0], genomes[f_id][len(chroms)][1], clen)
-                        if f_id and f_id in genomes
-                        else [(0.0, clen, a0_id)]
-                    )
-                    h1 = (
-                        _meiosis_gamete(rng, genomes[m_id][len(chroms)][0], genomes[m_id][len(chroms)][1], clen)
-                        if m_id and m_id in genomes
-                        else [(0.0, clen, a1_id)]
-                    )
-                    chroms.append((h0, h1))
-            else:
-                for c_idx, clen in enumerate(AUTOSOME_MORGANS):
-                    h0 = _meiosis_gamete(rng, genomes[f_id][c_idx][0], genomes[f_id][c_idx][1], clen)
-                    h1 = _meiosis_gamete(rng, genomes[m_id][c_idx][0], genomes[m_id][c_idx][1], clen)
-                    chroms.append((h0, h1))
+            for c_idx, clen in enumerate(AUTOSOME_MORGANS):
+                h0 = (
+                    _meiosis_gamete(rng, genomes[f_id][c_idx][0], genomes[f_id][c_idx][1], clen, sex="M")
+                    if f_id and f_id in genomes
+                    else [(0.0, clen, a0_id)]
+                )
+                h1 = (
+                    _meiosis_gamete(rng, genomes[m_id][c_idx][0], genomes[m_id][c_idx][1], clen, sex="F")
+                    if m_id and m_id in genomes
+                    else [(0.0, clen, a1_id)]
+                )
+                chroms.append((h0, h1))
             genomes[pid] = chroms
         samples.append([_shared_cm_between_diploids(genomes[target], genomes[r]) for r in relatives])
     return samples
@@ -478,17 +522,29 @@ def ydna_tmrca(
     *,
     preset: str = "bigy700",
     years_per_snp: float | None = None,
+    callable_bp: int | None = None,
+    palindromic_bp: int = 0,
     prior_alpha: float = 1.0,
     prior_beta_years: float = 1_000_000.0,
 ) -> dict[str, Any]:
     """Estimate Y-DNA Time to Most Recent Common Ancestor (TMRCA) in years using a Poisson-Gamma model.
 
-    Uses a weak/flat default prior (`prior_beta_years=1e6`) so SNP counts drive the estimate without
-    artificial shrinkage, and reports both MLE (`total_snps * years_per_snp / 2`) and Bayesian posterior.
+    Supports callable X-degenerate MSY length normalization (Helgason et al. 2015: 8.71e-10 PPPY
+    non-palindromic, 7.37e-10 PPPY palindromic) and propagates cross-study rate uncertainty
+    (Karmin 2015 0.74e-9 .. Helgason 2015 0.871e-9) into rate-adjusted 95% intervals.
     """
     if private_snps_a < 0 or private_snps_b < 0:
         raise ValueError("SNP counts must be non-negative.")
-    rate_years = years_per_snp if years_per_snp is not None else YDNA_SNP_RATES.get(preset.lower())
+    if callable_bp is not None:
+        if callable_bp <= 0 or palindromic_bp < 0 or palindromic_bp > callable_bp:
+            raise ValueError("callable_bp must be > 0 and 0 <= palindromic_bp <= callable_bp.")
+        non_pal = callable_bp - palindromic_bp
+        eff_rate_per_year = non_pal * YDNA_RATE_NON_PAL_PPPY + palindromic_bp * YDNA_RATE_PAL_PPPY
+        rate_years = 1.0 / eff_rate_per_year
+        effective_preset = "callable-msy-helgason2015"
+    else:
+        rate_years = years_per_snp if years_per_snp is not None else YDNA_SNP_RATES.get(preset.lower())
+        effective_preset = preset
     if rate_years is None or rate_years <= 0:
         raise ValueError(f"Unknown Y-DNA preset {preset!r} (choose from {sorted(YDNA_SNP_RATES)})")
 
@@ -499,13 +555,21 @@ def ydna_tmrca(
     mean_ybp = post_shape / post_rate
     ci_low = _gamma_quantile_wh(post_shape, post_rate, -1.96)
     ci_high = _gamma_quantile_wh(post_shape, post_rate, 1.96)
+
+    rate_scale_high = YDNA_RATE_HIGH_PPPY / YDNA_RATE_LOW_PPPY
     return {
-        "preset": preset,
-        "years_per_snp": rate_years,
+        "preset": effective_preset,
+        "callable_bp": callable_bp,
+        "palindromic_bp": palindromic_bp if callable_bp is not None else None,
+        "years_per_snp": round(rate_years, 2),
         "total_private_snps": total_snps,
         "mle_years": round(mle_ybp, 1),
         "tmrca_mean_years": round(mean_ybp, 1),
         "ci95_years": [round(ci_low, 1), round(ci_high, 1)],
+        "ci95_rate_adjusted_years": [
+            round(ci_low / math.sqrt(rate_scale_high), 1),
+            round(ci_high * math.sqrt(rate_scale_high), 1),
+        ],
     }
 
 
@@ -615,3 +679,204 @@ def visual_phase_siblings(
             start_idx = idx
 
     return {"breakpoints_cm": breakpoints, "blocks": blocks}
+
+
+# --- 6. CREST / Bonsai 2nd-Degree Classifier, ERSA 2.0 Pile-Up Filter, DRUID Ancestor IBD, hapROH, NPE Priors ---
+
+
+def classify_2nd_degree_crest(
+    total_cm: float,
+    num_segments: int,
+    *,
+    age_diff: float | None = None,
+) -> dict[str, Any]:
+    """Discriminate equicentimorgan 2nd-degree classes (~1750 cM) via segment count + age prior.
+
+    Grounded in Caballero et al. (2019, PLOS Genetics: MHS ~51.9 vs PHS ~37.1 segs),
+    Qiao et al. (2021, AJHG CREST), and Jewett et al. (2021, AJHG Bonsai age priors).
+    """
+    if total_cm <= 0 or num_segments <= 0:
+        raise ValueError("total_cm and num_segments must be positive.")
+    models: dict[str, tuple[float, float, float, float]] = {
+        "grandparent_grandchild": (31.0, 5.5, 54.0, 9.0),
+        "paternal_half_sibling": (37.1, 4.5, 7.0, 6.0),
+        "maternal_half_sibling": (51.9, 5.2, 6.0, 5.0),
+        "avuncular": (48.0, 6.5, 25.0, 9.0),
+    }
+    log_scores: dict[str, float] = {}
+    for name, (m_seg, s_seg, m_age, s_age) in models.items():
+        ll = -0.5 * ((num_segments - m_seg) / s_seg) ** 2 - math.log(s_seg)
+        if age_diff is not None:
+            ad = abs(float(age_diff))
+            if name == "grandparent_grandchild" and ad < 28.0:
+                ll -= 12.0
+            else:
+                ll += -0.5 * ((ad - m_age) / s_age) ** 2 - math.log(s_age)
+        log_scores[name] = ll
+    max_ll = max(log_scores.values())
+    exps = {k: math.exp(v - max_ll) for k, v in log_scores.items()}
+    z = sum(exps.values())
+    ranked = sorted(
+        [
+            {"relationship": k, "posterior": round(exps[k] / z, 4), "log_likelihood": round(log_scores[k], 3)}
+            for k in models
+        ],
+        key=lambda x: x["posterior"],
+        reverse=True,
+    )
+    return {
+        "total_cm": total_cm,
+        "num_segments": num_segments,
+        "age_diff": age_diff,
+        "best_class": ranked[0]["relationship"],
+        "best_posterior": ranked[0]["posterior"],
+        "ranked": ranked,
+    }
+
+
+def _norm_chrom_id(raw: Any) -> str:
+    s = str(raw or "").strip().lower().removeprefix("chr").lstrip("0")
+    return s or "0" if raw else ""
+
+
+def filter_ibd_segments(
+    segments: list[dict[str, Any]],
+    *,
+    min_cm: float = 7.0,
+    min_snps_per_cm: float = 220.0,
+    mask_pileups: bool = True,
+    endogamy_bg_cm: float = 0.0,
+) -> dict[str, Any]:
+    """Apply Durand (2014), ancIBD (2024), and ERSA 2.0 (2014) quality gates & pile-up masking."""
+    kept: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    for seg in segments:
+        cm = float(seg.get("cm") or 0.0)
+        snps = seg.get("snps")
+        chrom = _norm_chrom_id(seg.get("chr") or seg.get("chrom"))
+        start_mb = float(seg["start_bp"]) / 1e6 if seg.get("start_bp") is not None else None
+        end_mb = float(seg["end_bp"]) / 1e6 if seg.get("end_bp") is not None else None
+
+        reasons: list[str] = []
+        if cm < min_cm:
+            reasons.append(f"length<{min_cm}cM")
+        if snps is not None and cm > 0 and (float(snps) / cm) < min_snps_per_cm:
+            reasons.append(f"density<{min_snps_per_cm}snp/cM")
+        if mask_pileups and chrom and start_mb is not None and end_mb is not None:
+            for p_chr, p_s, p_e, p_lbl in EXCESS_IBD_PILEUP_WINDOWS:
+                if chrom == p_chr and min(end_mb, p_e) - max(start_mb, p_s) > 0:
+                    reasons.append(f"pileup:{p_lbl}")
+                    break
+        if reasons:
+            rejected.append({**seg, "reject_reasons": reasons})
+        else:
+            kept.append(seg)
+
+    raw_total = round(sum(float(s.get("cm") or 0.0) for s in kept), 2)
+    adjusted_total = round(max(0.0, raw_total - max(0.0, endogamy_bg_cm)), 2)
+    return {
+        "kept_count": len(kept),
+        "rejected_count": len(rejected),
+        "filtered_total_cm": raw_total,
+        "endogamy_adjusted_cm": adjusted_total,
+        "kept": kept,
+        "rejected": rejected,
+    }
+
+
+def aggregate_ancestor_ibd_druid(descendant_segments: list[dict[str, Any]]) -> dict[str, Any]:
+    """Reconstruct ungenotyped ancestor IBD profile via DRUID-style interval union across descendants."""
+    by_chr: dict[str, list[tuple[float, float, float, str]]] = {}
+    for seg in descendant_segments:
+        chrom = _norm_chrom_id(seg.get("chr") or seg.get("chrom") or "1")
+        s = float(seg.get("start_bp") or seg.get("start_cm") or 0.0)
+        e = float(seg.get("end_bp") or seg.get("end_cm") or 0.0)
+        cm = float(seg.get("cm") or max(0.0, e - s))
+        kit = str(seg.get("kit") or "desc")
+        if e > s:
+            by_chr.setdefault(chrom, []).append((s, e, cm, kit))
+
+    merged_segs: list[dict[str, Any]] = []
+    total_cm = 0.0
+    for chrom, ivs in sorted(by_chr.items()):
+        ivs.sort()
+        cur_s, cur_e, cur_cm, cur_kits = ivs[0][0], ivs[0][1], ivs[0][2], {ivs[0][3]}
+        for s, e, cm, kit in ivs[1:]:
+            if s <= cur_e:
+                if e > cur_e:
+                    added_frac = (e - cur_e) / max(e - s, 1e-9)
+                    cur_cm += cm * added_frac
+                    cur_e = e
+                cur_kits.add(kit)
+            else:
+                merged_segs.append(
+                    {"chr": chrom, "start": cur_s, "end": cur_e, "cm": round(cur_cm, 2), "kits": sorted(cur_kits)}
+                )
+                total_cm += cur_cm
+                cur_s, cur_e, cur_cm, cur_kits = s, e, cm, {kit}
+        merged_segs.append(
+            {"chr": chrom, "start": cur_s, "end": cur_e, "cm": round(cur_cm, 2), "kits": sorted(cur_kits)}
+        )
+        total_cm += cur_cm
+
+    return {
+        "reconstructed_segment_count": len(merged_segs),
+        "reconstructed_total_cm": round(total_cm, 2),
+        "segments": merged_segs,
+    }
+
+
+def audit_roh_consanguinity(roh_segments_cm: list[float]) -> dict[str, Any]:
+    """Separate close consanguinity from historical endogamy using hapROH thresholds (Ringbauer et al. 2021)."""
+    short_med = [x for x in roh_segments_cm if 4.0 <= x <= 20.0]
+    long_gt20 = [x for x in roh_segments_cm if x > 20.0]
+    sroh_4_20 = round(sum(short_med), 2)
+    sroh_gt20 = round(sum(long_gt20), 2)
+    close_kin_flag = sroh_gt20 > 50.0
+    if close_kin_flag:
+        classification = "recent_close_consanguinity"
+        note = "sROH(>20 cM) > 50 cM indicates offspring of first-cousin or closer union (Ringbauer et al. 2021)."
+    elif sroh_4_20 > 50.0:
+        classification = "historical_endogamy_small_ne"
+        note = "Elevated 4-20 cM ROH without >50 cM long blocks indicates small historical Ne / endogamous deme."
+    else:
+        classification = "outbred_baseline"
+        note = "No strong signal of recent close-kin union or severe population bottleneck."
+    return {
+        "sroh_4_20_cm": sroh_4_20,
+        "sroh_gt20_cm": sroh_gt20,
+        "long_block_count": len(long_gt20),
+        "close_consanguinity_flag": close_kin_flag,
+        "classification": classification,
+        "note": note,
+    }
+
+
+def npe_divergence_probability(
+    meioses: int,
+    *,
+    lineage: str = "ydna",
+    stratum: str = "rural_baseline",
+) -> dict[str, Any]:
+    """Compute P(at least one NPE break) = 1 - (1 - p)^M using Larmuseau (2019) & Kaplanis (2018) priors."""
+    if meioses < 0:
+        raise ValueError("meioses must be non-negative.")
+    key = "mtdna" if lineage.lower() == "mtdna" else stratum.lower()
+    p = NPE_PRIORS_PER_MEIOSIS.get(key)
+    if p is None:
+        raise ValueError(f"Unknown NPE stratum {key!r} (choose from {sorted(NPE_PRIORS_PER_MEIOSIS)})")
+    prob_break = 1.0 - (1.0 - p) ** meioses
+    note = (
+        "mtDNA mismatch has ~0.3%/meiosis baseline: check germline heteroplasmy (Romanov np 16169) "
+        "and audit documentary/adoption links before rejecting."
+        if key == "mtdna"
+        else f"Expected Y-DNA break probability over {meioses} patrilineal meioses under {key} (p={p}/meiosis)."
+    )
+    return {
+        "lineage": lineage.lower(),
+        "stratum": key,
+        "meioses": meioses,
+        "per_meiosis_prior": p,
+        "divergence_probability": round(prob_break, 4),
+        "note": note,
+    }

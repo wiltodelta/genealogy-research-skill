@@ -31,3 +31,14 @@ When direct searches for an ancestor hit a brick wall (common surnames, missing 
   2. Filter by collection type (probate, land, court) and decade.
   3. Always read the **original scan** alongside the AI transcript — HTR can misread faded ink, abbreviations, and archaic spellings.
   4. Download or cite the exact FamilySearch Image Group Number (DGS), image number, and ARK URL, and record the underlying archive call number as the source's `independence_group`.
+
+
+## Diplomatics, Quantitative Demography & Factoid Evidence Modeling (v4.0)
+
+- **Diplomatics (Duranti 1995; InterPARES):** Separate *authenticity* (the document is genuine and untampered) from *reliability* (the facts stated inside are accurate; e.g., authentic service lists or pensions still contain age/status distortions).
+- **Two-layer Factoid / Persona model (`gedcom_tool.py factoids`, Pasin & Bradley 2015; CRMinf):** Separate document-scoped assertions from inferred person conclusions, track `derived_from` chains, and assign zero independent weight to unsourced user trees or derivative copies.
+- **Historical demography & source-bias audits (`gedcom_tool.py validate`):**
+  - Compute **Whipple's Index / ABCC / Myers' Blended Index** before setting birth-year match tolerances (widen to +/-5 yrs when Whipple > 150).
+  - Classify families as **MF/MO/EF/EO** (Fleury-Henry 1956) and audit pre-1900 infant mortality ($q_0 < 5\%$ indicates infant burial omission) and sex ratio.
+  - Respect regional surname-stabilization cutoffs (1787 Galicia Jews, 1804 Russian Jews, 1861-1897 Russian peasants, 1875 Japan, 1909 Korea, 1934 Turkey) and male-only censuses (Russian 1st/2nd/6th revisions, Ottoman 1831 Nufus).
+  - Preserve archaic causes of death verbatim and map only through the standardized **SHiP / ICD10h** crosswalk (Janssens 2021; Reid et al. 2024).

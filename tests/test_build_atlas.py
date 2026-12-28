@@ -250,3 +250,22 @@ def test_focus_person_defined_exclude_id_normalized_and_shared_living_photo_bloc
     html_out = render_atlas_html(data, title="Test")
     assert "function focusPerson(" in html_out
     assert "shared_family_photo.jpg" not in html_out
+
+
+def test_atlas_c2pa_provenance_badge_and_raw_snp_leakage_gate() -> None:
+    from scripts.build_atlas import build_atlas_data, render_atlas_html, verify_atlas_isolation
+    from scripts.gedcom_tool import parse_gedcom
+
+    ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @I1@ INDI\n1 NAME Ivan /Kutilin/\n1 BIRT\n2 DATE ABT 1850\n1 DEAT\n2 DATE 1910\n"
+        "0 TRLR\n"
+    )
+    data = build_atlas_data(parse_gedcom(ged), edition="public", reference_year=2026)
+    assert data["provenance_standard"] == "FADGI-2023+C2PA"
+    html_out = render_atlas_html(data)
+    assert "FADGI/C2PA" in html_out
+    assert "compositeWithTrainedAlgorithmicMedia" in html_out
+    assert verify_atlas_isolation(html_out, []) == []
+    # Raw SNP rsID coordinate leak is caught by zero-leakage gate
+    assert "RAW_SNP_RSID_COORDINATE_LEAK" in verify_atlas_isolation(html_out + " rs1234567 ", [])

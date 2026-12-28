@@ -96,3 +96,11 @@ Whenever a new historical family portrait is added through archival search or th
 2. Run `inventory` to confirm the image is eligible (not `archival_document`, `artwork_or_artifact`, or `modern_color_photo`).
 3. Offer deterministic `baseline` cleanup locally or, with user approval, run two-step `restore` into a staging directory with `--qa-html`.
 4. After the user approves the visual QA comparison, run `promote`, `sync-cutouts`, `verify-restorations`, and rebuild the static HTML atlas (and `.gdz`/`.gpkg` bundle with `--restorations`).
+
+
+## Biometric Identity Drift, Physical-Medium Forensics & C2PA Provenance (v4.0)
+
+- **Ban AI-restored derivatives from facial/kinship comparisons:** Peer-reviewed evaluations of GFPGAN, CodeFormer, and diffusion BFR (Yang et al. 2024; Liu et al., AAAI-25; Gao et al., ACM CSUR 2025) prove generative restoration induces biometric identity drift and can worsen ArcFace similarity. Run all face/kinship comparisons strictly on the immutable, unaltered archival master scan (FADGI 2023).
+- **Dual-evidence gate for visual kinship:** Unconstrained kinship verification (FIW/RFIW, Robinson et al., IEEE TPAMI 2018-2021) peaks around 65-78% on balanced 50/50 splits (20%+ FPR). Visual similarity is only a candidate-ranking signal, never standalone proof.
+- **Physical-medium dating bounds first:** Anchor undated portraits by medium (*daguerreotype* 1839-1860s, *ambrotype* 1854-1880s, *tintype* 1856-1900s, *CdV* 1854-1910s, *cabinet card* 1866-1900s, *RPPC* 1900-1950s) before applying fashion/CV style priors (4-8+ yr MAE plus regional lag).
+- **Mandatory C2PA / IPTC labeling:** Tag every AI-restored or colorized copy as `compositeWithTrainedAlgorithmicMedia` in viewer UIs and manifests, linking back to the unaltered master.

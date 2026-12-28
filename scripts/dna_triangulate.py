@@ -852,6 +852,32 @@ def main(argv: list[str] | None = None) -> int:
     p_yt.add_argument("--snps-b", type=int, required=True)
     p_yt.add_argument("--preset", choices=["bigy700", "yfull"], default="bigy700")
     p_yt.add_argument("--years-per-snp", type=float, default=None)
+    p_yt.add_argument("--callable-bp", type=int, default=None, help="Intersected callable X-degenerate MSY length (bp)")
+    p_yt.add_argument("--palindromic-bp", type=int, default=0, help="Palindromic MSY bp within callable_bp")
+
+    p_cr = sub.add_parser("crest-2nd", help="CREST/Bonsai 2nd-degree classifier (~1750 cM: MHS/PHS/GP/AV)")
+    p_cr.add_argument("--cm", type=float, required=True)
+    p_cr.add_argument("--segments", type=int, required=True)
+    p_cr.add_argument("--age-diff", type=float, default=None)
+
+    p_fi = sub.add_parser("filter-ibd", help="ERSA 2.0 / ancIBD segment quality gate & pile-up mask")
+    p_fi.add_argument("segments_json", type=Path)
+    p_fi.add_argument("--min-cm", type=float, default=7.0)
+    p_fi.add_argument("--min-snps-per-cm", type=float, default=220.0)
+    p_fi.add_argument("--endogamy-bg-cm", type=float, default=0.0)
+
+    p_an = sub.add_parser("ancestor-ibd", help="DRUID-style union of descendant IBD segments for ungenotyped ancestor")
+    p_an.add_argument("segments_json", type=Path)
+
+    p_ra = sub.add_parser("roh-audit", help="hapROH consanguinity vs endogamy classifier from ROH segment lengths (cM)")
+    p_ra.add_argument("roh_cm", type=float, nargs="+")
+
+    p_np = sub.add_parser("npe-prior", help="Stratified NPE divergence probability over M meioses (Larmuseau 2019)")
+    p_np.add_argument("--meioses", type=int, required=True)
+    p_np.add_argument("--lineage", choices=["ydna", "mtdna"], default="ydna")
+    p_np.add_argument(
+        "--stratum", choices=["rural_baseline", "general_historical", "urban_19c_low_ses"], default="rural_baseline"
+    )
 
     p_vp = sub.add_parser("visual-phase", help="Viterbi HMM Visual Phasing for 3 siblings")
     p_vp.add_argument("windows_json", type=Path, help="JSON list of {pos_cm, ab, ac, bc} windows")
@@ -972,7 +998,36 @@ def main(argv: list[str] | None = None) -> int:
                 args.snps_b,
                 preset=args.preset,
                 years_per_snp=args.years_per_snp,
+                callable_bp=args.callable_bp,
+                palindromic_bp=args.palindromic_bp,
             )
+        elif args.command == "crest-2nd":
+            from scripts.dna_advanced import classify_2nd_degree_crest
+
+            result = classify_2nd_degree_crest(args.cm, args.segments, age_diff=args.age_diff)
+        elif args.command == "filter-ibd":
+            from scripts.dna_advanced import filter_ibd_segments
+
+            segs = json.loads(args.segments_json.read_text(encoding="utf-8"))
+            result = filter_ibd_segments(
+                segs,
+                min_cm=args.min_cm,
+                min_snps_per_cm=args.min_snps_per_cm,
+                endogamy_bg_cm=args.endogamy_bg_cm,
+            )
+        elif args.command == "ancestor-ibd":
+            from scripts.dna_advanced import aggregate_ancestor_ibd_druid
+
+            segs = json.loads(args.segments_json.read_text(encoding="utf-8"))
+            result = aggregate_ancestor_ibd_druid(segs)
+        elif args.command == "roh-audit":
+            from scripts.dna_advanced import audit_roh_consanguinity
+
+            result = audit_roh_consanguinity(args.roh_cm)
+        elif args.command == "npe-prior":
+            from scripts.dna_advanced import npe_divergence_probability
+
+            result = npe_divergence_probability(args.meioses, lineage=args.lineage, stratum=args.stratum)
         else:
             from scripts.dna_advanced import visual_phase_siblings
 

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
+    from .demography import NON_BIO_PEDI as _NON_BIO_PEDI
     from .gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -33,6 +34,7 @@ else:
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from scripts.demography import NON_BIO_PEDI as _NON_BIO_PEDI
     from scripts.gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -77,9 +79,6 @@ def _norm_xref(raw: str) -> str:
 def _display_name(indi: GedcomNode) -> str:
     n = indi.find_first("NAME")
     return (n.value if n else (indi.xref or "")).replace("/", "").strip()
-
-
-_NON_BIO_PEDI = frozenset({"ADOPTED", "ADOP", "FOSTER", "FOST", "SEALING"})
 
 
 def _parent_edges(
@@ -209,12 +208,39 @@ def check_proof_chains(doc: GedcomDocument, root_xref: str, *, max_generations: 
     for meta in edge_grades.values():
         grade_counts[meta["grade"]] += 1
 
+    # Compute Cazes & Cazes (1996) implex I(g) and Colleau/Meuwissen-Luo inbreeding F on biological ancestors of root
+    from scripts.demography import compute_implex_by_generation, compute_inbreeding_colleau
+
+    bio_pedges = _parent_edges(doc, biological_only=True)
+    bio_parents: dict[str, tuple[str | None, str | None]] = {}
+    q_bio = [root]
+    seen_bio: set[str] = {root}
+    while q_bio:
+        cur = q_bio.pop(0)
+        plist = bio_pedges.get(cur, [])
+        fa = next((p for p, role, _ in plist if role == "father"), None)
+        mo = next((p for p, role, _ in plist if role == "mother"), None)
+        if fa or mo:
+            bio_parents[cur] = (fa, mo)
+            for p in (fa, mo):
+                if p and p not in seen_bio:
+                    seen_bio.add(p)
+                    q_bio.append(p)
+    implex_rows = compute_implex_by_generation(bio_parents, root, max_generations=max_generations)
+    try:
+        f_map = compute_inbreeding_colleau(bio_parents)
+        root_f = f_map.get(root, 0.0)
+    except ValueError:
+        root_f = None
+
     return {
         "root": root,
         "root_name": _display_name(doc.by_xref[root]),
+        "root_inbreeding_F": root_f,
         "ancestors_reached": len(best_rank) - 1,
         "edges_checked": len(edge_grades),
         "grade_counts": grade_counts,
+        "implex_by_generation": implex_rows,
         "weak_steps": weak_steps,
     }
 
@@ -540,6 +566,7 @@ def patch_gedcom_lossless(
     value: str,
     subtag: str | None = None,
     apply: bool = False,
+    force_risk: bool = False,
 ) -> dict[str, Any]:
     """Lossless byte-preserving GEDCOM patcher with unified diff preview and two-tier backups."""
     target = _norm_xref(person_xref)
@@ -602,8 +629,31 @@ def patch_gedcom_lossless(
 
     new_text = "".join(updated_lines)
     new_bytes = bom + new_text.encode(codec)
-    # Validate syntax before ever writing
-    parse_gedcom(new_text)
+    # Validate syntax and compute Merge/Edit Risk Gate delta only when content actually changed
+    if new_bytes == raw_bytes:
+        risk_gate = {"new_errors": [], "new_warnings": [], "blocked": False, "overridden": False}
+    else:
+        before_doc = parse_gedcom(original_text)
+        after_doc = parse_gedcom(new_text)
+        from scripts.gedcom_tool import validate_gedcom
+
+        before_val = validate_gedcom(before_doc)
+        after_val = validate_gedcom(after_doc)
+        new_errors = sorted(
+            e
+            for e in (set(after_val["errors"]) - set(before_val["errors"]))
+            if "broken SOUR pointer" not in e and "broken OBJE pointer" not in e
+        )
+        new_demo_warnings = sorted(
+            w for w in (set(after_val["warnings"]) - set(before_val["warnings"])) if "has no SOUR citation" not in w
+        )
+        risk_blocked = bool(new_errors or len(new_demo_warnings) >= 2)
+        risk_gate = {
+            "new_errors": new_errors,
+            "new_warnings": new_demo_warnings,
+            "blocked": risk_blocked and not force_risk,
+            "overridden": bool(risk_blocked and force_risk),
+        }
 
     diff_text = "".join(
         difflib.unified_diff(
@@ -615,7 +665,7 @@ def patch_gedcom_lossless(
         )
     )
     backups: list[str] = []
-    if apply and new_bytes != raw_bytes:
+    if apply and new_bytes != raw_bytes and not risk_gate["blocked"]:
         orig_mode = stat.S_IMODE(gedcom_path.stat().st_mode)
         imm_backup = gedcom_path.with_name(f"{gedcom_path.stem}.before-patch{gedcom_path.suffix}")
         if not imm_backup.exists():
@@ -635,7 +685,12 @@ def patch_gedcom_lossless(
             tmp_path.unlink(missing_ok=True)
             raise
 
-    return {"applied": bool(apply and new_bytes != raw_bytes), "diff": diff_text, "backups": backups}
+    return {
+        "applied": bool(apply and new_bytes != raw_bytes and not risk_gate["blocked"]),
+        "diff": diff_text,
+        "backups": backups,
+        "risk_gate": risk_gate,
+    }
 
 
 # --- Multi-Calendar Utilities (Hebrew, French Republican, Church Slavonic Numerals) ---
@@ -1044,3 +1099,122 @@ def render_fan_chart_svg(
     )
     svg_parts.append("</svg>\n")
     return "\n".join(svg_parts)
+
+
+def audit_factoids(factoids: list[dict[str, Any]]) -> dict[str, Any]:
+    """Audit a Factoid/Persona evidence layer for source independence, cycles, and conflicts.
+
+    Implements the two-layer Factoid Prosopography (Pasin & Bradley 2015) + CRMinf / RiC-O
+    dependency model:
+      - Each factoid links a document-scoped persona & source locus to a person claim.
+      - Circular derived_from chains are detected and flagged as errors.
+      - user_tree / derivative copies inherit their root primary source (or get 0 weight if
+        they trace only to unsourced user trees), preventing circular-citation echo chambers.
+      - Competing non-deprecated values for the same (person_id, claim_type) are flagged as
+        unresolved conflicts requiring a written GPS proof argument.
+    """
+    errors: list[str] = []
+    warnings: list[str] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for idx, f in enumerate(factoids):
+        fid = str(f.get("factoid_id") or f"F{idx + 1}")
+        by_id[fid] = f
+
+    # Resolve ultimate independent root source for each factoid, catching derived_from cycles
+    root_source: dict[str, str | None] = {}
+
+    def _resolve_root(fid: str, visiting: set[str]) -> str | None:
+        if fid in root_source:
+            return root_source[fid]
+        if fid in visiting:
+            errors.append(f"Circular derived_from dependency cycle involving factoid {fid}")
+            for cyc_id in visiting:
+                root_source[cyc_id] = None
+            return None
+        f = by_id.get(fid)
+        if f is None:
+            return None
+        kind = str(f.get("source_kind") or "primary").strip().lower()
+        derived = f.get("derived_from")
+        if derived:
+            visiting.add(fid)
+            parent_root = _resolve_root(str(derived), visiting)
+            visiting.remove(fid)
+            root_source[fid] = parent_root
+            return parent_root
+        if kind == "user_tree":
+            # Unsourced user tree carries zero independent corroboration weight
+            root_source[fid] = None
+            return None
+        src = str(f.get("source_id") or fid).strip()
+        root_source[fid] = src
+        return src
+
+    for fid in by_id:
+        _resolve_root(fid, set())
+
+    # Aggregate by (person_id, claim_type)
+    claims: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+    for fid, f in by_id.items():
+        pid = str(f.get("person_id") or f.get("persona_id") or "<unknown>")
+        ctype = str(f.get("claim_type") or "unknown").strip().lower()
+        cval = str(f.get("claim_value") or "").strip()
+        status = str(f.get("belief_status") or "normal").strip().lower()
+        if status not in ("preferred", "normal", "deprecated"):
+            warnings.append(f"Factoid {fid}: unknown belief_status {status!r}; treating as 'normal'")
+            status = "normal"
+        bucket = claims.setdefault((pid, ctype), {}).setdefault(
+            cval, {"factoid_ids": [], "independent_roots": set(), "statuses": set()}
+        )
+        bucket["factoid_ids"].append(fid)
+        bucket["statuses"].add(status)
+        rsrc = root_source.get(fid)
+        if rsrc is not None and status != "deprecated":
+            bucket["independent_roots"].add(rsrc)
+
+    claim_summaries: list[dict[str, Any]] = []
+    unresolved_conflicts: list[dict[str, Any]] = []
+    for (pid, ctype), val_map in sorted(claims.items()):
+        active_vals = [
+            (val, info)
+            for val, info in val_map.items()
+            if "deprecated" not in info["statuses"] or len(info["statuses"]) > 1
+        ]
+        # Multiple active competing values without deprecating the rejected ones -> conflict
+        if len(active_vals) > 1:
+            preferred_vals = [v for v, info in active_vals if "preferred" in info["statuses"]]
+            unresolved_conflicts.append(
+                {
+                    "person_id": pid,
+                    "claim_type": ctype,
+                    "competing_values": [v for v, _ in active_vals],
+                    "preferred": preferred_vals,
+                }
+            )
+            warnings.append(
+                f"{pid} {ctype}: conflicting active claims ({', '.join(v for v, _ in active_vals)}); "
+                "deprecate rejected claim(s) with a written proof argument"
+            )
+        for val, info in sorted(val_map.items()):
+            n_indep = len(info["independent_roots"])
+            grade = "proved" if n_indep >= 2 else ("single-source" if n_indep == 1 else "unverified-derivative")
+            claim_summaries.append(
+                {
+                    "person_id": pid,
+                    "claim_type": ctype,
+                    "claim_value": val,
+                    "factoid_count": len(info["factoid_ids"]),
+                    "independent_primary_sources": sorted(info["independent_roots"]),
+                    "independent_count": n_indep,
+                    "grade": grade,
+                }
+            )
+
+    return {
+        "valid": len(errors) == 0,
+        "factoid_count": len(by_id),
+        "claims": claim_summaries,
+        "unresolved_conflicts": unresolved_conflicts,
+        "errors": errors,
+        "warnings": warnings,
+    }

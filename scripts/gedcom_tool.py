@@ -647,6 +647,20 @@ def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> d
 
     living_ids = [indi.xref for indi in individuals if indi.xref and is_living(indi, reference_year, doc)]
 
+    # 4. Peer-reviewed demographic, age-heaping, biological-bound, and completeness checks
+    from scripts.demography import audit_demography_and_biobounds
+
+    demo = audit_demography_and_biobounds(
+        doc,
+        event_year_fn=event_year,
+        event_year_bounds_fn=_event_year_bounds,
+        normalize_name_fn=normalize_name,
+    )
+    errors.extend(demo["crisp_errors"])
+    warnings.extend(demo["fuzzy_warnings"])
+    warnings.extend(demo["archival_warnings"])
+    warnings.extend(demo["completeness_warnings"])
+
     return {
         "valid": len(errors) == 0,
         "counts": {
@@ -662,6 +676,7 @@ def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> d
         "unlinked_ids": unlinked_ids,
         "unreferenced_obje_ids": unreferenced_obje_ids,
         "homonym_candidates": homonym_candidates,
+        "demography": demo,
         "errors": errors,
         "warnings": warnings,
     }
@@ -1732,6 +1747,11 @@ def main(argv: list[str] | None = None) -> int:
     p_pat.add_argument("--subtag", default=None, help="Optional level-2 subtag (e.g. DATE, PLAC)")
     p_pat.add_argument("--value", required=True, help="Value to set")
     p_pat.add_argument("--apply", action="store_true", help="Write patched file (default is dry-run diff preview)")
+    p_pat.add_argument(
+        "--force-risk",
+        action="store_true",
+        help="Override the Merge/Edit Risk Gate when a patch introduces new crisp errors or demographic warnings",
+    )
 
     p_fan = sub.add_parser(
         "fan", help="Render a self-contained SVG Ancestor Fan Chart with proof/X-DNA/collapse overlays"
@@ -1745,6 +1765,12 @@ def main(argv: list[str] | None = None) -> int:
     p_fan.add_argument("--out", type=Path, default=None)
     p_fan.add_argument("--force", action="store_true")
     p_fan.add_argument("--dry-run", action="store_true")
+
+    p_fac = sub.add_parser(
+        "factoids",
+        help="Audit a Factoid/Persona JSON file for source independence, cycles, and unresolved conflicts",
+    )
+    p_fac.add_argument("factoids_json", type=Path)
 
     p_rlog = sub.add_parser("research-log", help="Record or list archival searches, negative checks, and gated leads")
     p_rlog.add_argument("log_file", type=Path)
@@ -1775,6 +1801,11 @@ def main(argv: list[str] | None = None) -> int:
                 report = {
                     "valid": report["valid"],
                     "counts": report["counts"],
+                    "demography": {
+                        "age_heaping": report["demography"]["age_heaping"],
+                        "family_classes": report["demography"]["family_classes"],
+                        "completeness": report["demography"]["completeness"],
+                    },
                     "errors_sample": report["errors"][:10],
                     "warnings_sample": report["warnings"][:10],
                     "homonym_candidates_sample": report["homonym_candidates"][:10],
@@ -1967,6 +1998,7 @@ def main(argv: list[str] | None = None) -> int:
                 value=args.value,
                 subtag=args.subtag,
                 apply=args.apply,
+                force_risk=args.force_risk,
             )
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
             return 0
@@ -1991,6 +2023,15 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 sys.stdout.write(svg)
             return 0
+
+        if args.command == "factoids":
+            from scripts.proof_engine import audit_factoids
+
+            data = json.loads(args.factoids_json.read_text(encoding="utf-8"))
+            items = data.get("factoids", data) if isinstance(data, dict) else data
+            report = audit_factoids(items)
+            sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            return 0 if report["valid"] else 1
 
         if args.command == "research-log":
             if args.list_entries:

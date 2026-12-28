@@ -622,16 +622,17 @@ def score_pair(
         else:
             exact_overlap = bool(set(norm_a) & set(norm_b))
         dm_overlap = bool(set(daitch_mokotoff(sur_a)) & set(daitch_mokotoff(sur_b)))
+        bmpm_overlap = bool(set(bmpm_phonetic_tokens(sur_a)) & set(bmpm_phonetic_tokens(sur_b)))
         mp_a = {k for k in double_metaphone(sur_a) if len(k) >= 2}
         mp_b = {k for k in double_metaphone(sur_b) if len(k) >= 2}
         mp_overlap = bool(mp_a & mp_b)
         jw = max((jaro_winkler(x, y) for x in norm_a for y in norm_b), default=0.0)
-        # Base u-probability modulated by surname frequency if provided
-        u_base = min(max(surname_freq if surname_freq is not None else 0.005, 0.0002), 0.15)
+        # Base u-probability modulated by surname frequency or polyphyletic prior (King & Jobling 2009)
+        u_base, is_polyphyletic = _infer_surname_u(norm_a, norm_b, surname_freq)
         if exact_overlap:
             w = _llr(0.95, u_base)
             status = "exact"
-        elif dm_overlap or mp_overlap or jw >= 0.88:
+        elif dm_overlap or bmpm_overlap or mp_overlap or jw >= 0.88:
             w = _llr(0.85, min(u_base * 4.0, 0.25))
             status = "phonetic_or_fuzzy"
         elif jw >= 0.78:
@@ -641,7 +642,14 @@ def score_pair(
             w = _llr(0.04, 0.95)
             status = "mismatch"
         total_llr += w
-        breakdown["surname"] = {"status": status, "jw": round(jw, 3), "dm_match": dm_overlap, "weight": round(w, 2)}
+        breakdown["surname"] = {
+            "status": status,
+            "jw": round(jw, 3),
+            "dm_match": dm_overlap,
+            "bmpm_match": bmpm_overlap,
+            "polyphyletic_prior": is_polyphyletic,
+            "weight": round(w, 2),
+        }
 
     # 2. Given name
     giv_a = str(rec_a.get("given_name") or "").strip()
@@ -666,16 +674,7 @@ def score_pair(
         total_llr += w
         breakdown["given_name"] = {"status": status, "jw": round(jw_g, 3), "weight": round(w, 2)}
 
-    # 3. Birth year (reject bool; coerce numeric string years cleanly)
-    def _coerce_year(val: Any) -> int | None:
-        if isinstance(val, bool):
-            return None
-        if isinstance(val, int):
-            return val
-        if isinstance(val, str) and val.strip().isdigit():
-            return int(val.strip())
-        return None
-
+    # 3. Birth year (uses module-level _coerce_year)
     by_a = _coerce_year(rec_a.get("birth_year"))
     by_b = _coerce_year(rec_b.get("birth_year"))
     if by_a is not None and by_b is not None:
@@ -852,6 +851,339 @@ def rank_candidates(
     }
 
 
+# High-frequency / occupational / patronymic (polyphyletic) surnames (King & Jobling 2009; Manni 2005)
+_POLYPHYLETIC_SURNAMES = frozenset(
+    {
+        "ivanov",
+        "petrov",
+        "sidorov",
+        "smirnov",
+        "kuznetsov",
+        "popov",
+        "sokolov",
+        "lebedev",
+        "kozlov",
+        "novikov",
+        "morozov",
+        "volkov",
+        "melnik",
+        "shevchenko",
+        "kovalenko",
+        "bondarenko",
+        "smith",
+        "johnson",
+        "williams",
+        "brown",
+        "jones",
+        "miller",
+        "davis",
+        "wilson",
+        "taylor",
+        "muller",
+        "mueller",
+        "schmidt",
+        "schneider",
+        "fischer",
+        "weber",
+        "meyer",
+        "wagner",
+        "becker",
+        "nowak",
+        "kowalski",
+        "wisniewski",
+        "wojcik",
+        "kowalczyk",
+        "kaminski",
+        "lewandowski",
+        "cohen",
+        "kohn",
+        "kagan",
+        "levy",
+        "levi",
+        "levin",
+        "katz",
+        "friedman",
+        "goldberg",
+        "klein",
+        "garcia",
+        "rodriguez",
+        "martinez",
+        "hernandez",
+        "lopez",
+        "gonzalez",
+        "perez",
+        "sanchez",
+        "papadopoulos",
+        "vlachos",
+        "georgiou",
+        "nikolaou",
+        "kim",
+        "lee",
+        "park",
+        "wang",
+        "li",
+        "zhang",
+        "sato",
+        "suzuki",
+        "takahashi",
+        "tanaka",
+        "yilmaz",
+        "kaya",
+        "demir",
+    }
+)
+
+
+def detect_name_language(raw: str) -> str:
+    """Detect orthographic/linguistic family for language-conditioned phonetic matching (BMPM stage 1)."""
+    if not raw:
+        return "generic"
+    if any("\u0400" <= ch <= "\u04ff" for ch in raw):
+        return "cyrillic"
+    if any("\u0590" <= ch <= "\u05ff" for ch in raw):
+        return "hebrew_yiddish"
+    if any("\u0370" <= ch <= "\u03ff" for ch in raw):
+        return "greek"
+    low = raw.lower()
+    if any(tok in low for tok in ("cz", "sz", "rz", "dz", "ł", "ć", "ś", "ź", "ż", "ń")):
+        return "polish"
+    if any(tok in low for tok in ("sch", "tz", "ck", "ä", "ö", "ü", "ß", "ei", "eu")):
+        return "german"
+    return "generic"
+
+
+_NON_ALPHA_RE = re.compile(r"[^a-z]")
+_VOWEL_RUN_RE = re.compile(r"[aeiou]+")
+_DUP_CHAR_RE = re.compile(r"(.)\1+")
+_BMPM_BASE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("sch", ("S",)),
+    ("shch", ("S",)),
+    ("sht", ("St",)),
+    ("cz", ("C",)),
+    ("sz", ("S",)),
+    ("rz", ("r", "Z")),
+    ("ch", ("x", "C")),
+    ("kh", ("x",)),
+    ("zh", ("Z",)),
+    ("sh", ("S",)),
+    ("tz", ("ts",)),
+    ("ts", ("ts",)),
+    ("ck", ("k",)),
+    ("ph", ("f",)),
+    ("th", ("t",)),
+    ("ou", ("u",)),
+    ("ei", ("ai",)),
+    ("eu", ("oi",)),
+)
+_BMPM_EAST_EXTRA: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("w", ("v",)),
+    ("v", ("v", "f")),
+    ("j", ("y",)),
+    ("y", ("i",)),
+)
+_BMPM_GREEK_EXTRA: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ps", ("ps",)),
+    ("ai", ("e",)),
+    ("oi", ("i",)),
+)
+
+
+def _coerce_year(val: Any) -> int | None:
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str) and val.strip().isdigit():
+        return int(val.strip())
+    return None
+
+
+def bmpm_phonetic_tokens(raw: str, lang: str | None = None) -> list[str]:
+    """Language-conditioned phonetic token set (lightweight Beider-Morse Phonetic Matching)."""
+    if not raw or not raw.strip():
+        return []
+    detected = lang or detect_name_language(raw)
+    folded = _compare_fold(raw)
+    if not folded:
+        return []
+    base = _NON_ALPHA_RE.sub("", folded)
+    if not base:
+        return [folded]
+    rules = _BMPM_BASE_RULES
+    if detected in ("cyrillic", "polish", "german", "hebrew_yiddish"):
+        rules = _BMPM_BASE_RULES + _BMPM_EAST_EXTRA
+    elif detected == "greek":
+        rules = _BMPM_BASE_RULES + _BMPM_GREEK_EXTRA
+
+    variants = {base}
+    for pat, repls in rules:
+        if not any(pat in v for v in variants):
+            continue
+        next_v: set[str] = set()
+        for v in variants:
+            if pat in v:
+                for rep in repls:
+                    next_v.add(v.replace(pat, rep))
+            else:
+                next_v.add(v)
+        variants = set(sorted(next_v)[:8]) if len(next_v) > 8 else next_v
+    out: set[str] = set()
+    for v in variants:
+        lead = "A" if v and v[0] in "aeiou" else ""
+        cons = _VOWEL_RUN_RE.sub("", v[1:] if lead else v)
+        cons = _DUP_CHAR_RE.sub(r"\1", cons)
+        tok = (lead + cons).upper()
+        if tok:
+            out.add(tok)
+    return sorted(out)
+
+
+def _infer_surname_u(norm_a: list[str], norm_b: list[str], surname_freq: float | None) -> tuple[float, bool]:
+    """Return (u_probability, is_polyphyletic) using King & Jobling (2009) frequency prior."""
+    folded = {re.sub(r"[^a-z]", "", _compare_fold(s)) for s in norm_a + norm_b}
+    is_poly = bool(folded & _POLYPHYLETIC_SURNAMES)
+    if surname_freq is not None:
+        return (min(max(surname_freq, 0.0002), 0.15), is_poly)
+    return (0.03 if is_poly else 0.005, is_poly)
+
+
+def score_household_pair(
+    hh_a: dict[str, Any],
+    hh_b: dict[str, Any],
+    *,
+    name_system: str = "auto",
+) -> dict[str, Any]:
+    """2-step household-anchored record linkage (IPUMS MLP / ABE-EI pattern).
+
+    Stage 1: Score anchor adults (head / spouse) with strict precision.
+    Stage 2: Propagate anchor match to resolve spouse across maiden->married surname
+    shifts and match co-resident children by given name + birth year.
+    """
+    head_a = hh_a.get("head") or {}
+    head_b = hh_b.get("head") or {}
+    spouse_a = hh_a.get("spouse") or {}
+    spouse_b = hh_b.get("spouse") or {}
+    children_a = list(hh_a.get("children") or [])
+    children_b = list(hh_b.get("children") or [])
+
+    head_res = score_pair(head_a, head_b, name_system=name_system) if (head_a and head_b) else None
+    stage1_anchor = bool(head_res and not head_res["hard_conflicts"] and head_res["llr_bits"] >= 8.0)
+
+    # Stage 2a: Spouse matching (if head is anchored, allow surname change without penalty)
+    spouse_res: dict[str, Any] | None = None
+    spouse_llr_boost = 0.0
+    if spouse_a and spouse_b:
+        sa_cmp = dict(spouse_a)
+        sb_cmp = dict(spouse_b)
+        if stage1_anchor:
+            sa_cmp.pop("surname", None)
+            sb_cmp.pop("surname", None)
+        spouse_res = score_pair(sa_cmp, sb_cmp, name_system=name_system)
+        if not spouse_res["hard_conflicts"] and spouse_res["llr_bits"] >= 4.0:
+            spouse_llr_boost = min(6.0, spouse_res["llr_bits"] * 0.6)
+        elif spouse_res["hard_conflicts"]:
+            spouse_llr_boost = -4.0
+
+    # Stage 2b: Co-resident children matching (pre-fold children_b once; use _coerce_year)
+    matched_children: list[dict[str, Any]] = []
+    used_b: set[int] = set()
+    prep_b = [
+        (
+            _compare_fold(str(cb.get("given_name") or "")).split()[:1],
+            _coerce_year(cb.get("birth_year")),
+            cb.get("given_name"),
+        )
+        for cb in children_b
+    ]
+    for ca in children_a:
+        best_j: int | None = None
+        best_score = 0.0
+        ga = _compare_fold(str(ca.get("given_name") or "")).split()[:1]
+        if not ga:
+            continue
+        bya = _coerce_year(ca.get("birth_year"))
+        for j, (gb, byb, _name_b) in enumerate(prep_b):
+            if j in used_b or not gb:
+                continue
+            if bya is not None and byb is not None and abs(bya - byb) > 3:
+                continue
+            jw = jaro_winkler(ga[0], gb[0])
+            if jw >= 0.85 and jw > best_score:
+                best_score = jw
+                best_j = j
+        if best_j is not None:
+            used_b.add(best_j)
+            matched_children.append(
+                {
+                    "child_a": ca.get("given_name"),
+                    "child_b": prep_b[best_j][2],
+                    "jw": round(best_score, 3),
+                }
+            )
+
+    child_boost = min(8.0, len(matched_children) * 2.5)
+    base_llr = head_res["llr_bits"] if head_res else 0.0
+    total_llr = round(base_llr + spouse_llr_boost + child_boost, 2)
+    hard_conflicts = list(head_res["hard_conflicts"]) if head_res else []
+
+    if hard_conflicts:
+        verdict = "conflict"
+    elif total_llr >= 12.0 and (stage1_anchor or len(matched_children) >= 2):
+        verdict = "strong-household-match"
+    elif total_llr >= 7.0:
+        verdict = "possible-household-match"
+    else:
+        verdict = "non-match"
+
+    return {
+        "household_llr_bits": total_llr,
+        "verdict": verdict,
+        "stage1_anchor": stage1_anchor,
+        "head_score": head_res,
+        "spouse_score": spouse_res,
+        "matched_children": matched_children,
+        "hard_conflicts": hard_conflicts,
+    }
+
+
+def rank_household_candidates(
+    query_hh: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    *,
+    name_system: str = "auto",
+    min_llr: float = 10.0,
+    min_margin: float = 3.0,
+) -> dict[str, Any]:
+    """Rank candidate households using 2-step household linkage and runner-up margin guard."""
+    scored: list[dict[str, Any]] = []
+    for idx, cand in enumerate(candidates):
+        res = score_household_pair(query_hh, cand, name_system=name_system)
+        scored.append({"index": idx, "id": cand.get("id", f"hh_{idx}"), "score": res})
+    scored.sort(key=lambda item: item["score"]["household_llr_bits"], reverse=True)
+    if not scored:
+        return {"decision": "no-candidates", "winner": None, "margin_bits": None, "ranked": []}
+    best = scored[0]
+    best_llr = best["score"]["household_llr_bits"]
+    runner = scored[1]["score"]["household_llr_bits"] if len(scored) > 1 else None
+    margin = round(best_llr - runner, 2) if runner is not None else None
+    if best["score"]["hard_conflicts"]:
+        decision, winner = "reject-conflict", None
+    elif best_llr < min_llr:
+        decision, winner = "reject-below-threshold", None
+    elif margin is not None and margin < min_margin:
+        decision, winner = "ambiguous-homonym", None
+    else:
+        decision, winner = "accept", best["id"]
+    return {
+        "decision": decision,
+        "winner": winner,
+        "best_llr": best_llr,
+        "runner_up_llr": runner,
+        "margin_bits": margin,
+        "ranked": scored,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     configure_utf8_stdio()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -880,11 +1212,23 @@ def main(argv: list[str] | None = None) -> int:
     p_rk.add_argument("--min-margin", type=float, default=3.0)
     p_rk.add_argument("--min-discriminators", type=int, default=2)
 
+    p_hrk = sub.add_parser(
+        "household-rank",
+        help="2-step household-anchored record linkage (IPUMS MLP / ABE-EI pattern)",
+    )
+    p_hrk.add_argument("query_household_json", type=Path)
+    p_hrk.add_argument("candidates_json", type=Path)
+    p_hrk.add_argument("--system", choices=list(SUPPORTED_NAMING_SYSTEMS), default="auto")
+    p_hrk.add_argument("--min-llr", type=float, default=10.0)
+    p_hrk.add_argument("--min-margin", type=float, default=3.0)
+
     args = parser.parse_args(argv)
     try:
         if args.command == "phonetic":
             out: Any = {
                 "input": args.name,
+                "detected_language": detect_name_language(args.name),
+                "bmpm_tokens": bmpm_phonetic_tokens(args.name),
                 "daitch_mokotoff": daitch_mokotoff(args.name),
                 "double_metaphone": list(double_metaphone(args.name)),
             }
@@ -898,6 +1242,16 @@ def main(argv: list[str] | None = None) -> int:
             ra = json.loads(args.record_a.read_text(encoding="utf-8"))
             rb = json.loads(args.record_b.read_text(encoding="utf-8"))
             out = score_pair(ra, rb, name_system=args.system, surname_freq=args.surname_freq)
+        elif args.command == "household-rank":
+            qh = json.loads(args.query_household_json.read_text(encoding="utf-8"))
+            ch = json.loads(args.candidates_json.read_text(encoding="utf-8"))
+            out = rank_household_candidates(
+                qh,
+                ch,
+                name_system=args.system,
+                min_llr=args.min_llr,
+                min_margin=args.min_margin,
+            )
         else:
             q = json.loads(args.query_json.read_text(encoding="utf-8"))
             cands = json.loads(args.candidates_json.read_text(encoding="utf-8"))

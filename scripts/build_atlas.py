@@ -458,11 +458,20 @@ def build_atlas_data(
         "timeline": timeline,
         "updates": safe_updates,
         "restorations": restorations_map,
+        "provenance_standard": "FADGI-2023+C2PA",
     }
 
 
-def verify_atlas_isolation(html_text: str, forbidden_tokens: list[str]) -> list[str]:
-    """Return any forbidden private/living tokens that leaked into rendered atlas HTML (word-boundary aware)."""
+_RAW_SNP_LEAK_RE = re.compile(r"\brs\d{5,}\b", re.IGNORECASE)
+
+
+def verify_atlas_isolation(
+    html_text: str,
+    forbidden_tokens: list[str],
+    *,
+    check_raw_snp_leakage: bool = True,
+) -> list[str]:
+    """Return any forbidden private/living tokens or raw SNP rsIDs that leaked into rendered atlas HTML."""
     lowered = html_text.casefold()
     leaks: list[str] = []
     for tok in forbidden_tokens:
@@ -473,6 +482,8 @@ def verify_atlas_isolation(html_text: str, forbidden_tokens: list[str]) -> list[
             continue
         if re.search(r"(?<!\w)" + re.escape(tok_cf) + r"(?!\w)", lowered):
             leaks.append(tok)
+    if check_raw_snp_leakage and _RAW_SNP_LEAK_RE.search(html_text):
+        leaks.append("RAW_SNP_RSID_COORDINATE_LEAK")
     return leaks
 
 
@@ -514,6 +525,8 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .thumb-badge {{ position: absolute; bottom: 2px; left: 2px; right: 2px; background: rgba(31,51,71,0.85); color: #fff; font-size: 0.65rem; padding: 1px 3px; border-radius: 3px; text-align: center; }}
   .muted {{ color: #5c6b7a; font-size: 0.9rem; margin-top: 0.2rem; }}
   .badge {{ display: inline-block; background: #e8eef5; color: #1f3347; border-radius: 4px; padding: 0.1rem 0.45rem; font-size: 0.8rem; margin-left: 0.35rem; }}
+  .badge-c2pa {{ display: inline-block; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 4px; padding: 0.15rem 0.5rem; font-size: 0.78rem; }}
+  .badge-c2pa.orig {{ background: #ecfdf5; color: #065f46; border-color: #10b981; }}
   .rel-link {{ background: none; border: none; color: #1d5b96; text-decoration: underline; cursor: pointer; padding: 0 0.25rem 0 0; font: inherit; }}
   .rel-link.proof-solid {{ border-bottom: 2px solid #059669; text-decoration: none; }}
   .rel-link.proof-dashed {{ border-bottom: 2px dashed #d97706; text-decoration: none; }}
@@ -573,6 +586,7 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
       <button id="lightbox-close" type="button">Close</button>
     </div>
     <div id="lightbox-toggle" class="segmented" hidden></div>
+    <div id="lightbox-provenance" class="badge-c2pa orig"></div>
     <img id="lightbox-img" alt="">
     <div id="lightbox-disclaimer" class="disclaimer" hidden></div>
   </div>
@@ -624,7 +638,19 @@ const lightboxEl = document.getElementById("photo-lightbox");
 const lightboxImg = document.getElementById("lightbox-img");
 const lightboxTitle = document.getElementById("lightbox-title");
 const lightboxToggle = document.getElementById("lightbox-toggle");
+const lightboxProvenance = document.getElementById("lightbox-provenance");
 const lightboxDisclaimer = document.getElementById("lightbox-disclaimer");
+
+function setProvenanceBadge(isAi) {{
+  if (!lightboxProvenance) return;
+  if (isAi) {{
+    lightboxProvenance.className = "badge-c2pa";
+    lightboxProvenance.textContent = "C2PA: compositeWithTrainedAlgorithmicMedia (AI interpretive copy; do not use for facial comparison)";
+  }} else {{
+    lightboxProvenance.className = "badge-c2pa orig";
+    lightboxProvenance.textContent = "FADGI/C2PA: Archival scan (unaltered master)";
+  }}
+}}
 
 function openLightbox(canonicalSrc, title) {{
   const deriv = RESTORATIONS[canonicalSrc] || null;
@@ -652,15 +678,18 @@ function openLightbox(canonicalSrc, title) {{
         btn.classList.add("active");
         lightboxImg.src = v.src;
         lightboxDisclaimer.hidden = v.key === "original";
+        setProvenanceBadge(v.key !== "original");
       }});
       lightboxToggle.appendChild(btn);
     }});
     const initial = variants.find(v => v.key === defaultKey) || variants[0];
     lightboxImg.src = initial.src;
+    setProvenanceBadge(initial.key !== "original");
   }} else {{
     lightboxToggle.hidden = true;
     lightboxDisclaimer.hidden = true;
     lightboxImg.src = canonicalSrc;
+    setProvenanceBadge(false);
   }}
   lightboxImg.alt = title || "";
   lightboxEl.classList.add("open");

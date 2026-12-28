@@ -254,3 +254,56 @@ def test_xdna_filter_direct_gedcom_ingestion(tmp_path: Path, capsys: pytest.Capt
     assert main(["xdna-filter", "--gedcom", str(gf), "--root", "@I1@"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert [a["id"] for a in out["ancestors"]] == ["@I3@"]
+
+
+def test_crest_2nd_degree_ersa_pileup_druid_haproh_helgason_and_npe_priors() -> None:
+    from scripts.dna_advanced import (
+        aggregate_ancestor_ibd_druid,
+        audit_roh_consanguinity,
+        classify_2nd_degree_crest,
+        filter_ibd_segments,
+        npe_divergence_probability,
+    )
+
+    # CREST + Bonsai: 37 segs/4y -> paternal HS; 52 segs/4y -> maternal HS; 30 segs/55y -> GP
+    assert classify_2nd_degree_crest(1750.0, 37, age_diff=4.0)["best_class"] == "paternal_half_sibling"
+    assert classify_2nd_degree_crest(1750.0, 52, age_diff=4.0)["best_class"] == "maternal_half_sibling"
+    assert classify_2nd_degree_crest(1750.0, 30, age_diff=55.0)["best_class"] == "grandparent_grandchild"
+
+    # ERSA 2.0 pile-up mask + Durand <7cM filter
+    flt = filter_ibd_segments(
+        [
+            {"chr": "6", "start_bp": 28_000_000, "end_bp": 32_000_000, "cm": 12.0, "snps": 3000},  # HLA pileup
+            {"chr": "1", "start_bp": 10_000_000, "end_bp": 14_000_000, "cm": 4.0, "snps": 1000},  # <7 cM
+            {"chr": "3", "start_bp": 50_000_000, "end_bp": 70_000_000, "cm": 18.0, "snps": 4500},  # clean
+        ],
+        endogamy_bg_cm=5.0,
+    )
+    assert flt["kept_count"] == 1
+    assert flt["rejected_count"] == 2
+    assert flt["endogamy_adjusted_cm"] == 13.0
+
+    # DRUID ancestor IBD union merges overlapping intervals
+    druid = aggregate_ancestor_ibd_druid(
+        [
+            {"chr": "1", "start_bp": 10_000_000, "end_bp": 20_000_000, "cm": 10.0, "kit": "sib1"},
+            {"chr": "1", "start_bp": 15_000_000, "end_bp": 25_000_000, "cm": 10.0, "kit": "sib2"},
+        ]
+    )
+    assert druid["reconstructed_segment_count"] == 1
+    assert druid["reconstructed_total_cm"] == 15.0
+
+    # hapROH: >50 cM in >20 cM blocks -> close consanguinity; 4-20 cM only -> historical endogamy
+    assert audit_roh_consanguinity([28.0, 32.0])["classification"] == "recent_close_consanguinity"
+    assert audit_roh_consanguinity([8.0, 12.0, 15.0, 18.0, 10.0])["classification"] == "historical_endogamy_small_ne"
+
+    # Helgason 2015 callable-bp Y-DNA TMRCA
+    yt = ydna_tmrca(4, 4, callable_bp=15_000_000, palindromic_bp=2_000_000)
+    assert yt["preset"] == "callable-msy-helgason2015"
+    assert yt["ci95_rate_adjusted_years"][1] > yt["ci95_years"][1]
+
+    # Larmuseau 2019 / Kaplanis 2018 stratified NPE priors
+    rural = npe_divergence_probability(10, stratum="rural_baseline")
+    urban = npe_divergence_probability(10, stratum="urban_19c_low_ses")
+    mtdna = npe_divergence_probability(10, lineage="mtdna")
+    assert urban["divergence_probability"] > rural["divergence_probability"] > mtdna["divergence_probability"]

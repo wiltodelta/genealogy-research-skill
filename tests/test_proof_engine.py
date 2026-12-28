@@ -286,3 +286,73 @@ def test_proof_chain_deeper_edges_crlf_patch_and_calendars(tmp_path: Path) -> No
     assert decode_hebrew_gematria_year("ה׳תרפ״ג לפ״ק")["hebrew_year"] == 5683
     assert decode_cyrillic_numeral("ҁ\u0483")["numeric_value"] == 90
     assert decode_cyrillic_numeral("ѿ")["numeric_value"] == 800
+
+
+def test_factoids_source_independence_cycles_and_conflicts() -> None:
+    from scripts.proof_engine import audit_factoids
+
+    factoids = [
+        {
+            "factoid_id": "F1",
+            "person_id": "@I1@",
+            "claim_type": "birth_year",
+            "claim_value": "1885",
+            "source_id": "@S1@",
+            "source_kind": "primary",
+            "belief_status": "preferred",
+        },
+        {
+            "factoid_id": "F2",
+            "person_id": "@I1@",
+            "claim_type": "birth_year",
+            "claim_value": "1885",
+            "source_id": "@S2@",
+            "source_kind": "derivative",
+            "derived_from": "F1",
+            "belief_status": "normal",
+        },
+        {
+            "factoid_id": "F3",
+            "person_id": "@I1@",
+            "claim_type": "birth_year",
+            "claim_value": "1885",
+            "source_id": "@S3@",
+            "source_kind": "user_tree",
+            "belief_status": "normal",
+        },
+        {
+            "factoid_id": "F4",
+            "person_id": "@I1@",
+            "claim_type": "birth_year",
+            "claim_value": "1887",
+            "source_id": "@S4@",
+            "source_kind": "primary",
+            "belief_status": "normal",
+        },
+    ]
+    rep = audit_factoids(factoids)
+    assert rep["valid"] is True
+    c1885 = next(c for c in rep["claims"] if c["claim_value"] == "1885")
+    assert c1885["independent_count"] == 1
+    assert c1885["grade"] == "single-source"
+    assert len(rep["unresolved_conflicts"]) == 1
+
+    cyc = [
+        {
+            "factoid_id": "A",
+            "person_id": "@I1@",
+            "claim_type": "birth_year",
+            "claim_value": "1885",
+            "derived_from": "B",
+        },
+        {
+            "factoid_id": "B",
+            "person_id": "@I1@",
+            "claim_type": "birth_year",
+            "claim_value": "1885",
+            "derived_from": "A",
+        },
+    ]
+    cyc_rep = audit_factoids(cyc)
+    assert cyc_rep["valid"] is False
+    assert any("cycle" in e.lower() for e in cyc_rep["errors"])
