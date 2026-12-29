@@ -13,3 +13,7 @@ We also acknowledge [Claude Genealogy Skills](https://github.com/ilenkov4you/cla
 by Dmitrii Ilenkov for inspiring our separate archive-request checklist and
 resumable local OCR design; all archive descriptions and templates in this
 repository are written directly from official custodian documentation.
+
+Offline country and coastline polygons in `scripts/data/world_countries_50m.json.gz`
+are derived from [Natural Earth](https://www.naturalearthdata.com/) (`ne_50m_admin_0_countries`),
+which is dedicated to the Public Domain.

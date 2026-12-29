@@ -1,11 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#1F3347"/>
-  <path d="M32 48V28M32 28L18 18M32 28L46 18M18 18L12 12M18 18L24 12M46 18L40 12M46 18L52 12" stroke="#E8EEF5" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="32" cy="50" r="4" fill="#7CC4FA"/>
-  <circle cx="18" cy="18" r="3.5" fill="#7CC4FA"/>
-  <circle cx="46" cy="18" r="3.5" fill="#7CC4FA"/>
-  <circle cx="12" cy="12" r="2.5" fill="#E8EEF5"/>
-  <circle cx="24" cy="12" r="2.5" fill="#E8EEF5"/>
-  <circle cx="40" cy="12" r="2.5" fill="#E8EEF5"/>
-  <circle cx="52" cy="12" r="2.5" fill="#E8EEF5"/>
+  <defs>
+    <linearGradient id="gr-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E4366"/>
+      <stop offset="100%" stop-color="#10253A"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#gr-bg)"/>
+  <path d="M13 48V18c0-2 1.6-3.5 3.6-3.5 5.4 0 11.2 1.4 15.4 4.2 4.2-2.8 10-4.2 15.4-4.2 2 0 3.6 1.5 3.6 3.5v30c0 1.4-1.1 2.5-2.5 2.5-5.6 0-11.8 1.2-16.5 3.8-4.7-2.6-10.9-3.8-16.5-3.8-1.4 0-2.5-1.1-2.5-2.5z" fill="none" stroke="#8FBFE6" stroke-opacity="0.42" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 46V31M32 31H21V24M32 31H43V24" fill="none" stroke="#F4F1EA" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="46" r="3.6" fill="#F4F1EA"/>
+  <circle cx="21" cy="22" r="3.6" fill="#B2D6F2"/>
+  <circle cx="43" cy="22" r="3.6" fill="#B2D6F2"/>
 </svg>

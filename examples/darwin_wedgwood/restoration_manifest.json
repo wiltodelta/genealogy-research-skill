@@ -7,7 +7,8 @@
       "category": "family_historical_photo",
       "source_rel_path": "media/charles_darwin.webp",
       "restored": {
-        "rel_path": "media/charles_darwin_restored.webp"
+        "rel_path": "media/charles_darwin_restored.webp",
+        "method": "baseline"
       }
     }
   }

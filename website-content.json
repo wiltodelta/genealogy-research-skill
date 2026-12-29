@@ -1,26 +1,26 @@
 {
-  "intro": "Research family history anywhere in the world (North America, Europe, UK/Ireland, ex-USSR, Latin America, Middle East, Asia, Africa, and diaspora) with your AI coding agent, keeping one verified family tree, local DNA checks, ancestor fan charts, and a privacy-safe interactive atlas.",
+  "intro": "Trace your family history back to primary records with your AI coding agent. Keep one verified family tree, run local DNA checks, explore an offline place map, and share a privacy-redacted interactive family atlas.",
   "requirements": "Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw, Grok Build, and Gemini. Optional local tools require Python 3.11 or newer.",
   "sections": [
     [
-      "One canonical tree and proof engine",
-      "Keep every ancestor, source citation, negative search, and archival scan in one GEDCOM 5.5.1 file with built-in demographic checks, inbreeding and pedigree-collapse math, and a byte-preserving editor."
+      "One verified family tree",
+      "Keep every ancestor, folio citation, negative search, and archival scan in one GEDCOM file with automated date, age, homonym, and proof-chain checks plus automatic backups before edits."
     ],
     [
       "Worldwide archives and record matching",
-      "Search open online archives across regional guides, major digital libraries, and ex-USSR neural-OCR portals in iterative rounds, guarded against homonyms and derivative-source echo chambers."
+      "Search open online archives across regional guides, major digital libraries, and former USSR portals in iterative rounds, keeping namesakes separate and queuing login or paid portals for a joint pass."
     ],
     [
       "Local genetic genealogy",
-      "Combine archival branches with DNA segment triangulation, Leeds and Leiden clustering, parental subtraction, visual phasing, and trio screening without uploading raw DNA files to external servers."
+      "Combine archival branches with DNA segment triangulation, match clustering, parental subtraction, visual phasing, and trio screening locally without uploading raw DNA files to third-party servers."
     ],
     [
-      "Shareable family atlas and fan charts",
-      "Build a standalone interactive HTML family tree and radial SVG ancestor fan charts highlighting proof gaps or pedigree collapse, with living relatives hidden automatically before sharing."
+      "Shareable family atlas and place map",
+      "Build an offline interactive HTML family tree with ancestor portraits, an offline place map, a timeline, and a source dossier for every person, with living relatives hidden automatically before sharing."
     ],
     [
-      "Safe historical photo restoration",
-      "Classify archival photos before editing, strictly block metric books and documents from generative changes, run local cleanup or two-step restoration and colorization with human review, and keep every original untouched."
+      "Reversible historical photo restoration",
+      "Protect primary documents and metric books from generative edits, keep canonical scans untouched, and toggle restored portraits against the original with clear provenance labels."
     ]
   ]
 }

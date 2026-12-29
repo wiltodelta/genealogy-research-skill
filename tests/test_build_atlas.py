@@ -192,6 +192,7 @@ def test_atlas_restorations_map_lightbox_localization_and_share_site_export(tmp_
     assert data["restorations"] == {
         "media/photos/ancestor.jpg": {
             "restored_src": "media/restored/ancestor.webp",
+            "restored_mode": "ai",
             "colorized_src": "media/colorized/ancestor.webp",
         }
     }
@@ -272,3 +273,46 @@ def test_atlas_c2pa_provenance_badge_and_raw_snp_leakage_gate() -> None:
     assert verify_atlas_isolation(html_out, []) == []
     # Raw SNP rsID coordinate leak is caught by zero-leakage gate
     assert "RAW_SNP_RSID_COORDINATE_LEAK" in verify_atlas_isolation(html_out + " rs1234567 ", [])
+
+
+def test_atlas_slices_offline_natural_earth_polygons_for_geocoded_places() -> None:
+    ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @O1@ OBJE\n1 FILE media/charles_darwin.webp\n1 TITL Darwin 1854\n"
+        "0 @I1@ INDI\n1 NAME Charles /Darwin/\n1 BIRT\n2 DATE 1809\n2 PLAC Shrewsbury, England\n"
+        "1 DEAT\n2 DATE 1882\n2 PLAC Downe, England\n1 OBJE @O1@\n"
+        "0 TRLR\n"
+    )
+    places = {
+        "Shrewsbury, England": {"lat": 52.71, "lon": -2.76},
+        "Downe, England": {"lat": 51.33, "lon": 0.05},
+    }
+    manifest = {
+        "entries": {
+            "M1": {
+                "category": "family_historical_photo",
+                "source_rel_path": "media/charles_darwin.webp",
+                "model": "baseline_opencv",
+                "restored": {"rel_path": "media/charles_darwin_restored.webp"},
+            }
+        }
+    }
+    data = build_atlas_data(
+        parse_gedcom(ged),
+        places_coords=places,
+        restorations_manifest=manifest,
+        edition="public",
+        reference_year=2026,
+    )
+    names = {poly["n"] for poly in data["map_polygons"]}
+    assert "United Kingdom" in names
+    assert "Australia" not in names
+    assert isinstance(data["map_bounds"], list) and len(data["map_bounds"]) == 4
+    assert data["restorations"]["media/charles_darwin.webp"]["restored_mode"] == "baseline"
+    html_out = render_atlas_html(data)
+    assert "map-land" in html_out
+    assert "map-clip" in html_out
+    assert "Connections between recorded places" in html_out
+    assert "2+ sources cited" in html_out
+    assert "Deterministic tonal cleanup" in html_out
+    assert " \u2192 " in html_out

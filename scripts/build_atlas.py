@@ -13,9 +13,12 @@ Security & privacy guarantees:
 from __future__ import annotations
 
 import argparse
+import functools
+import gzip
 import html
 import json
 import logging
+import math
 import re
 import shutil
 import sys
@@ -201,6 +204,15 @@ def build_restorations_map(
         rest = entry.get("restored")
         if isinstance(rest, dict) and rest.get("rel_path"):
             rec["restored_src"] = strip_dot_slash_prefix(str(rest["rel_path"]))
+            provenance_tokens = (
+                str(rest.get("method") or ""),
+                str(entry.get("model") or ""),
+                str(entry.get("pipeline") or ""),
+            )
+            is_deterministic = any(
+                tok.strip().lower().startswith(("baseline", "deterministic")) for tok in provenance_tokens if tok
+            )
+            rec["restored_mode"] = "baseline" if is_deterministic else "ai"
         col = entry.get("colorized")
         if isinstance(col, dict) and col.get("rel_path"):
             rec["colorized_src"] = strip_dot_slash_prefix(str(col["rel_path"]))
@@ -442,6 +454,8 @@ def build_atlas_data(
             }
         )
 
+    map_bounds, map_polygons = _load_map_viewport_and_polygons(places_list)
+
     timeline.sort(key=lambda item: (item["year"] is None, item["year"] or 9999, item["person_name"]))
     surviving_media_srcs = {str(m.get("src") or "").strip() for person in people for m in person.get("media") or []} | {
         str(upd.get("media_src") or "").strip() for upd in safe_updates
@@ -456,11 +470,64 @@ def build_atlas_data(
         "people": people,
         "families": families,
         "places": places_list,
+        "map_bounds": map_bounds,
+        "map_polygons": map_polygons,
         "timeline": timeline,
         "updates": safe_updates,
         "restorations": restorations_map,
         "provenance_standard": "FADGI-2023+C2PA",
     }
+
+
+_MAP_PLOT_ASPECT = 684.0 / 456.0  # Matches SVG plotW / plotH (760-56-20) / (520-22-42)
+
+
+@functools.lru_cache(maxsize=1)
+def _load_world_polygons_cached(asset_path_str: str) -> tuple[dict[str, Any], ...]:
+    """Load and cache Natural Earth 50m country polygon records once per process."""
+    try:
+        with gzip.open(asset_path_str, "rt", encoding="utf-8") as fh:
+            records = json.load(fh)
+    except (OSError, ValueError):
+        return ()
+    return tuple(records) if isinstance(records, list) else ()
+
+
+def _load_map_viewport_and_polygons(places: list[dict[str, Any]]) -> tuple[list[float] | None, list[dict[str, Any]]]:
+    """Compute the canonical cos(midLat) aspect-locked map viewport and slice intersecting Natural Earth polygons."""
+    geocoded = [p for p in places if isinstance(p.get("lat"), (int, float)) and isinstance(p.get("lon"), (int, float))]
+    if not geocoded:
+        return None, []
+    lats = [float(p["lat"]) for p in geocoded]
+    lons = [float(p["lon"]) for p in geocoded]
+    min_lat_raw, max_lat_raw = min(lats), max(lats)
+    min_lon_raw, max_lon_raw = min(lons), max(lons)
+    mid_lat = (min_lat_raw + max_lat_raw) / 2.0
+    mid_lon = (min_lon_raw + max_lon_raw) / 2.0
+    cos_lat = max(0.25, math.cos(math.radians(mid_lat)))
+    lat_span = max(2.8, (max_lat_raw - min_lat_raw) * 1.48)
+    lon_span = max(4.0, (max_lon_raw - min_lon_raw) * 1.56)
+    cur_aspect = (lon_span * cos_lat) / lat_span
+    if cur_aspect < _MAP_PLOT_ASPECT:
+        lon_span = (lat_span * _MAP_PLOT_ASPECT) / cos_lat
+    else:
+        lat_span = (lon_span * cos_lat) / _MAP_PLOT_ASPECT
+    min_lat, max_lat = mid_lat - lat_span / 2.0, mid_lat + lat_span / 2.0
+    min_lon, max_lon = mid_lon - lon_span / 2.0, mid_lon + lon_span / 2.0
+    bounds = [round(min_lon, 4), round(min_lat, 4), round(max_lon, 4), round(max_lat, 4)]
+
+    asset_path = Path(__file__).resolve().parent / "data" / "world_countries_50m.json.gz"
+    if not asset_path.is_file():
+        return bounds, []
+    sliced: list[dict[str, Any]] = []
+    for rec in _load_world_polygons_cached(str(asset_path)):
+        bbox = rec.get("b")
+        if not isinstance(bbox, list) or len(bbox) != 4:
+            continue
+        if bbox[2] < min_lon or bbox[0] > max_lon or bbox[3] < min_lat or bbox[1] > max_lat:
+            continue
+        sliced.append({"n": rec.get("n", ""), "a": rec.get("a", 0), "p": rec.get("p", [])})
+    return bounds, sliced
 
 
 _RAW_SNP_LEAK_RE = re.compile(r"\brs\d{5,}\b", re.IGNORECASE)
@@ -534,7 +601,10 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
     --edge-spouse: #6B7885;
     --shadow-sm: 0 1px 3px rgba(24, 32, 38, 0.06);
     --shadow-md: 0 4px 14px rgba(24, 32, 38, 0.11);
-    --map-ocean: #E6EFF4;
+    --map-ocean: #D9E7F2;
+    --map-land: #F2EEE5;
+    --map-land-stroke: #B5AE9E;
+    --map-country-label: rgba(84, 92, 102, 0.52);
     --map-grid: rgba(27, 73, 101, 0.10);
     --font-serif: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
     --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
@@ -569,7 +639,10 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
       --edge-spouse: #8394A4;
       --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.34);
       --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
-      --map-ocean: #101A23;
+      --map-ocean: #0C1722;
+      --map-land: #1A2836;
+      --map-land-stroke: #344C63;
+      --map-country-label: rgba(154, 174, 194, 0.42);
       --map-grid: rgba(115, 179, 220, 0.09);
     }}
   }}
@@ -622,7 +695,7 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .canvas-float-controls button {{ border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 5px; padding: 3px 8px; cursor: pointer; font-size: 12px; font-weight: 600; }}
   .canvas-float-controls button:hover {{ border-color: var(--accent); color: var(--accent); }}
   .zoom-pct {{ font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; min-width: 36px; text-align: center; }}
-  .tree-legend {{ position: absolute; left: 12px; bottom: 12px; background: var(--float-bg); border: 1px solid var(--line); padding: 5px 10px; border-radius: 8px; font-size: 11px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; box-shadow: var(--shadow-sm); z-index: 4; max-width: calc(100% - 190px); }}
+  .tree-legend, .map-legend {{ position: absolute; left: 12px; bottom: 12px; background: var(--float-bg); border: 1px solid var(--line); padding: 5px 10px; border-radius: 8px; font-size: 11px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; box-shadow: var(--shadow-sm); z-index: 4; max-width: calc(100% - 190px); }}
   .legend-item {{ display: inline-flex; align-items: center; gap: 5px; }}
   .legend-swatch {{ width: 14px; height: 3px; border-radius: 2px; display: inline-block; }}
   .legend-swatch.proved {{ background: var(--proved); }}
@@ -635,7 +708,7 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .dossier-monogram {{ width: 78px; height: 94px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); display: flex; align-items: center; justify-content: center; font-family: var(--font-serif); font-size: 1.55rem; font-weight: 700; flex-shrink: 0; }}
   .dossier-title {{ font-family: var(--font-serif); font-size: 1.15rem; font-weight: 700; margin: 0 0 0.25rem; line-height: 1.22; color: var(--ink); }}
   .dossier-section {{ border-top: 1px solid var(--line); padding-top: 0.65rem; }}
-  .dossier-section h3 {{ margin: 0 0 0.4rem; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); }}
+  .dossier-section h3 {{ margin: 0 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--ink-3); }}
   .dossier-sources {{ margin: 0; padding-left: 1.05rem; font-size: 0.82rem; color: var(--ink-2); display: flex; flex-direction: column; gap: 0.35rem; }}
   .rel-chips {{ display: flex; flex-wrap: wrap; gap: 0.35rem; }}
   .rel-link {{ background: var(--surface-2); border: 1px solid var(--line); color: var(--accent); border-radius: 6px; padding: 0.22rem 0.55rem; cursor: pointer; font: 500 0.82rem/1.35 var(--font-sans); text-decoration: none; }}
@@ -665,7 +738,24 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .photo-card-body {{ padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.2rem; }}
   .photo-card-name {{ font-family: var(--font-serif); font-weight: 700; font-size: 0.96rem; background: none; border: none; padding: 0; text-align: left; color: var(--ink); cursor: pointer; }}
   .photo-card-name:hover {{ color: var(--accent); text-decoration: underline; }}
-  svg.map {{ width: 100%; height: 360px; background: var(--map-ocean); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 0.85rem; }}
+  .map-workspace {{ display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr); gap: 1rem; align-items: start; }}
+  .map-stage {{ position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-sm); }}
+  svg.map {{ display: block; width: 100%; height: 560px; background: var(--map-ocean); }}
+  .map-sidebar {{ background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0.85rem 0.95rem; box-shadow: var(--shadow-sm); max-height: 560px; overflow-y: auto; }}
+  .place-item {{ border-top: 1px solid var(--line); padding: 0.65rem 0.5rem; border-radius: 7px; cursor: pointer; transition: background 120ms ease; }}
+  .place-item:first-child {{ border-top: none; }}
+  .place-item:hover {{ background: var(--surface-2); }}
+  .place-item.active {{ background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }}
+  .place-item-head {{ display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }}
+  .place-item-name {{ font-weight: 600; font-size: 0.9rem; color: var(--ink); }}
+  .place-coords {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: var(--ink-3); margin-top: 0.15rem; font-variant-numeric: tabular-nums; }}
+  .resident-chips {{ display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem; }}
+  .resident-chip {{ display: inline-flex; align-items: center; gap: 0.35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0.14rem 0.52rem 0.14rem 0.2rem; font: 500 0.76rem/1.3 var(--font-sans); color: var(--ink-2); cursor: pointer; }}
+  .resident-chip:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .resident-chip img {{ width: 20px; height: 20px; border-radius: 50%; object-fit: cover; object-position: center 18%; display: block; }}
+  .resident-chip .chip-mono {{ width: 20px; height: 20px; border-radius: 50%; background: var(--surface-2); color: var(--ink-3); display: inline-flex; align-items: center; justify-content: center; font-size: 0.62rem; font-weight: 700; }}
+  .legend-dot {{ width: 9px; height: 9px; border-radius: 50%; background: var(--accent); display: inline-block; }}
+  .legend-route {{ width: 16px; border-top: 2px dashed var(--accent); opacity: 0.65; display: inline-block; }}
   /* Lightbox */
   .lightbox {{ position: fixed; inset: 0; background: rgba(15, 23, 34, 0.86); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }}
   .lightbox.open {{ display: flex; }}
@@ -678,9 +768,10 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .segmented button.active {{ background: var(--accent); color: var(--accent-on); }}
   .disclaimer {{ font-size: 0.78rem; color: var(--ink-3); background: var(--surface-2); border-radius: 4px; padding: 0.25rem 0.6rem; }}
   @media (max-width: 920px) {{
-    .tree-workspace {{ grid-template-columns: 1fr; }}
+    .tree-workspace, .map-workspace {{ grid-template-columns: 1fr; }}
     .tree-stage {{ height: 480px; min-height: 400px; }}
-    .dossier-panel {{ max-height: none; }}
+    .dossier-panel, .map-sidebar {{ max-height: none; }}
+    svg.map {{ height: 380px; }}
   }}
 </style>
 </head>
@@ -709,12 +800,12 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
           </div>
         </div>
         <div class="tree-legend" id="tree-legend">
-          <span class="legend-item"><span class="legend-swatch proved"></span>Proved (2+ sources)</span>
-          <span class="legend-item"><span class="legend-swatch single"></span>Single-source</span>
+          <span class="legend-item"><span class="legend-swatch proved"></span>2+ sources cited</span>
+          <span class="legend-item"><span class="legend-swatch single"></span>0-1 source cited</span>
           <span class="legend-item"><span class="legend-swatch collapse"></span>Shared ancestor</span>
         </div>
         <div class="canvas-float-controls">
-          <button type="button" id="zoom-out" aria-label="Zoom out">-</button>
+          <button type="button" id="zoom-out" aria-label="Zoom out">&#8722;</button>
           <span id="zoom-pct" class="zoom-pct">100%</span>
           <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
           <button type="button" id="zoom-fit">Fit</button>
@@ -736,9 +827,15 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
     </div>
   </section>
   <section id="panel-map" class="panel">
-    <div class="panel-surface">
-      <svg id="place-map" class="map" viewBox="0 0 680 340"></svg>
-      <div id="place-list"></div>
+    <div class="map-workspace">
+      <div class="map-stage">
+        <svg id="place-map" class="map" viewBox="0 0 760 520"></svg>
+        <div class="map-legend">
+          <span class="legend-item"><span class="legend-dot"></span>Place (sized by events)</span>
+          <span class="legend-item"><span class="legend-route"></span>Connections between recorded places</span>
+        </div>
+      </div>
+      <aside id="place-list" class="map-sidebar" aria-label="Places list"></aside>
     </div>
   </section>
   <section id="panel-timeline" class="panel">
@@ -901,11 +998,14 @@ const lightboxToggle = document.getElementById("lightbox-toggle");
 const lightboxProvenance = document.getElementById("lightbox-provenance");
 const lightboxDisclaimer = document.getElementById("lightbox-disclaimer");
 
-function setProvenanceBadge(isAi) {{
+function setProvenanceBadge(mode) {{
   if (!lightboxProvenance) return;
-  if (isAi) {{
+  if (mode === "baseline") {{
     lightboxProvenance.className = "badge-c2pa";
-    lightboxProvenance.textContent = "C2PA: compositeWithTrainedAlgorithmicMedia (AI/restored interpretive copy; do not use for facial comparison)";
+    lightboxProvenance.textContent = "FADGI/C2PA: Deterministic tonal cleanup (original scan preserved)";
+  }} else if (mode === "ai") {{
+    lightboxProvenance.className = "badge-c2pa";
+    lightboxProvenance.textContent = "C2PA: compositeWithTrainedAlgorithmicMedia (AI interpretive copy; do not use for facial comparison)";
   }} else {{
     lightboxProvenance.className = "badge-c2pa orig";
     lightboxProvenance.textContent = "FADGI/C2PA: Archival scan (unaltered master)";
@@ -917,11 +1017,12 @@ function openLightbox(canonicalSrc, title) {{
   lightboxTitle.textContent = title || canonicalSrc;
   lightboxToggle.textContent = "";
 
+  const restMode = (deriv && deriv.restored_mode === "baseline") ? "baseline" : "ai";
   const variants = [];
   if (deriv && (deriv.restored_src || deriv.colorized_src)) {{
-    variants.push({{ key: "original", label: UI_STRINGS.original, src: canonicalSrc }});
-    if (deriv.restored_src) variants.push({{ key: "restored", label: UI_STRINGS.restored, src: deriv.restored_src }});
-    if (deriv.colorized_src) variants.push({{ key: "color", label: UI_STRINGS.color, src: deriv.colorized_src }});
+    variants.push({{ key: "original", label: UI_STRINGS.original, src: canonicalSrc, mode: "original" }});
+    if (deriv.restored_src) variants.push({{ key: "restored", label: UI_STRINGS.restored, src: deriv.restored_src, mode: restMode }});
+    if (deriv.colorized_src) variants.push({{ key: "color", label: UI_STRINGS.color, src: deriv.colorized_src, mode: "ai" }});
   }}
 
   if (variants.length > 1) {{
@@ -938,18 +1039,18 @@ function openLightbox(canonicalSrc, title) {{
         btn.classList.add("active");
         lightboxImg.src = v.src;
         lightboxDisclaimer.hidden = v.key === "original";
-        setProvenanceBadge(v.key !== "original");
+        setProvenanceBadge(v.mode);
       }});
       lightboxToggle.appendChild(btn);
     }});
     const initial = variants.find(v => v.key === defaultKey) || variants[0];
     lightboxImg.src = initial.src;
-    setProvenanceBadge(initial.key !== "original");
+    setProvenanceBadge(initial.mode);
   }} else {{
     lightboxToggle.hidden = true;
     lightboxDisclaimer.hidden = true;
     lightboxImg.src = canonicalSrc;
-    setProvenanceBadge(false);
+    setProvenanceBadge("original");
   }}
   lightboxImg.alt = title || "";
   lightboxEl.classList.add("open");
@@ -1331,7 +1432,7 @@ function renderDossier(pid) {{
   meta.appendChild(el("div", "muted", years));
   const places = [p.birth_place, p.death_place].filter(Boolean);
   const uniqPlaces = places.length === 2 && places[0] === places[1] ? [places[0]] : places;
-  if (uniqPlaces.length) meta.appendChild(el("div", "muted", uniqPlaces.join(" -> ")));
+  if (uniqPlaces.length) meta.appendChild(el("div", "muted", uniqPlaces.join(" \u2192 ")));
   if (SHARED_ANCESTORS.has(p.id)) {{
     const tag = el("span", "mini-badge collapse", "Pedigree collapse shared ancestor");
     tag.style.display = "inline-block";
@@ -1454,6 +1555,7 @@ function activateTab(tabName, {{ fit = true }} = {{}}) {{
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
   document.querySelectorAll("section.panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabName));
   if (tabName === "tree" && fit) requestAnimationFrame(fitTreeToViewport);
+  if (tabName === "map") ensurePlaceMapRendered();
 }}
 
 document.querySelectorAll("nav button").forEach(btn => {{
@@ -1513,7 +1615,7 @@ function renderPeople(filterText = "") {{
       head.appendChild(titleRow);
       card.appendChild(head);
 
-      const places = [p.birth_place, p.death_place].filter(Boolean).join(" -> ");
+      const places = [p.birth_place, p.death_place].filter(Boolean).join(" \u2192 ");
       if (places) card.appendChild(el("div", "muted", places));
 
       const rel = REL_BY_ID[p.id];
@@ -1559,86 +1661,325 @@ function renderPhotoGallery(filterText = "") {{
 }}
 document.getElementById("gallery-search").addEventListener("input", e => renderPhotoGallery(e.target.value));
 
-// Place Map with subtle graticule and greedy label collision avoidance
+// Place Map with canonical Python viewport bounds, Natural Earth coastlines, and lazy rendering
 const mapSvg = document.getElementById("place-map");
 const placeList = document.getElementById("place-list");
-const geocoded = DATA.places.filter(p => typeof p.lat === "number" && typeof p.lon === "number");
-if (geocoded.length) {{
-  for (let gx = 80; gx < 680; gx += 120) {{
-    mapSvg.appendChild(svgEl("line", {{ x1: gx, y1: 0, x2: gx, y2: 340, stroke: "var(--map-grid)" }}));
-  }}
-  for (let gy = 68; gy < 340; gy += 68) {{
-    mapSvg.appendChild(svgEl("line", {{ x1: 0, y1: gy, x2: 680, y2: gy, stroke: "var(--map-grid)" }}));
-  }}
-  const lats = geocoded.map(p => p.lat), lons = geocoded.map(p => p.lon);
-  const minLat = Math.min(...lats) - 0.6, maxLat = Math.max(...lats) + 0.6;
-  const minLon = Math.min(...lons) - 0.8, maxLon = Math.max(...lons) + 0.8;
-  const placedBoxes = [];
-  const sortedPlaces = [...geocoded].sort((a, b) => b.count - a.count);
-  sortedPlaces.forEach(p => {{
-    const x = 56 + ((p.lon - minLon) / Math.max(0.01, maxLon - minLon)) * 540;
-    const y = 300 - ((p.lat - minLat) / Math.max(0.01, maxLat - minLat)) * 255;
-    const r = 4.5 + Math.min(7, p.count);
-    mapSvg.appendChild(svgEl("circle", {{
-      cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(1),
-      fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": "1.6",
-    }}));
+const mapMarkerByName = new Map();
+const placeRowByName = new Map();
+let activePlaceName = null;
+let placeMapRendered = false;
 
-    const shortLbl = `${{p.name.split(",")[0]}} (${{p.count}})`;
-    const estW = shortLbl.length * 6.4;
-    const offsets = [[r + 5, 4], [-estW - r - 5, 4], [r + 5, -9], [r + 5, 16], [-estW - r - 5, -9], [-estW - r - 5, 16]];
-    let chosen = null;
-    for (const [dx, dy] of offsets) {{
-      const lx = x + dx, ly = y + dy;
-      const box = {{ x1: lx - 2, y1: ly - 11, x2: lx + estW + 2, y2: ly + 3 }};
-      if (box.x1 < 6 || box.x2 > 674 || box.y1 < 6 || box.y2 > 334) continue;
-      const collides = placedBoxes.some(b => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
-      if (!collides) {{ chosen = {{ lx, ly, box }}; break; }}
-    }}
-    if (chosen) {{
-      placedBoxes.push(chosen.box);
-      mapSvg.appendChild(svgEl("text", {{
-        x: chosen.lx.toFixed(1), y: chosen.ly.toFixed(1),
-        "font-size": "11", "font-weight": "600", fill: "var(--ink)",
-      }}, shortLbl));
-    }}
-  }});
+function selectPlace(name) {{
+  if (activePlaceName && placeRowByName.has(activePlaceName)) {{
+    placeRowByName.get(activePlaceName).classList.remove("active");
+  }}
+  if (activePlaceName && mapMarkerByName.has(activePlaceName)) {{
+    mapMarkerByName.get(activePlaceName).setAttribute("stroke-width", "1.8");
+  }}
+  activePlaceName = name;
+  if (placeRowByName.has(name)) {{
+    const row = placeRowByName.get(name);
+    row.classList.add("active");
+    row.scrollIntoView({{ block: "nearest", behavior: "smooth" }});
+  }}
+  if (mapMarkerByName.has(name)) {{
+    mapMarkerByName.get(name).setAttribute("stroke-width", "3.4");
+  }}
 }}
-const residentsByPlace = new Map();
-DATA.people.forEach(person => {{
-  if (person.living) return;
-  [person.birth_place, person.death_place].forEach(pl => {{
-    if (!pl) return;
-    if (!residentsByPlace.has(pl)) residentsByPlace.set(pl, []);
-    const list = residentsByPlace.get(pl);
-    if (!list.includes(person)) list.push(person);
-  }});
-}});
-DATA.places.forEach(p => {{
-  const card = el("div", "card");
-  card.appendChild(el("strong", "", `${{p.name}} (${{p.count}} events)`));
-  const residents = residentsByPlace.get(p.name) || [];
-  if (residents.length) {{
-    const row = el("div", "muted");
-    row.style.marginTop = "0.35rem";
-    residents.slice(0, 8).forEach(person => {{
-      if (person.media && person.media.length) {{
-        const img = document.createElement("img");
-        img.className = "avatar-sm";
-        img.src = preferredMediaSrc(person.media[0].src);
-        img.alt = person.name;
-        img.addEventListener("click", () => focusPerson(person.id));
-        row.appendChild(img);
-      }} else {{
-        const btn = relButton(person.id);
-        btn.style.marginRight = "0.3rem";
-        row.appendChild(btn);
+
+function formatCoord(lat, lon) {{
+  const ns = lat >= 0 ? "N" : "S";
+  const ew = lon >= 0 ? "E" : "W";
+  return `${{Math.abs(lat).toFixed(2)}}\u00b0${{ns}}, ${{Math.abs(lon).toFixed(2)}}\u00b0${{ew}}`;
+}}
+
+function formatDegTick(val, posSuffix, negSuffix) {{
+  if (Math.abs(val) < 1e-6) return "0\u00b0";
+  const mag = Number.isInteger(val) ? Math.abs(val) : Math.abs(val).toFixed(1);
+  return `${{mag}}\u00b0${{val > 0 ? posSuffix : negSuffix}}`;
+}}
+
+function ensurePlaceMapRendered() {{
+  if (placeMapRendered) return;
+  placeMapRendered = true;
+  const geocoded = DATA.places.filter(p => typeof p.lat === "number" && typeof p.lon === "number");
+  if (geocoded.length) {{
+    const W = 760, H = 520, PAD_L = 56, PAD_R = 20, PAD_T = 22, PAD_B = 42;
+    const plotW = W - PAD_L - PAD_R, plotH = H - PAD_T - PAD_B;
+    let minLon, minLat, maxLon, maxLat;
+    if (Array.isArray(DATA.map_bounds) && DATA.map_bounds.length === 4) {{
+      [minLon, minLat, maxLon, maxLat] = DATA.map_bounds;
+    }} else {{
+      const lats = geocoded.map(p => p.lat), lons = geocoded.map(p => p.lon);
+      minLat = Math.min(...lats) - 1.4; maxLat = Math.max(...lats) + 1.4;
+      minLon = Math.min(...lons) - 2.0; maxLon = Math.max(...lons) + 2.0;
+    }}
+    const lonSpan = Math.max(0.01, maxLon - minLon);
+    const latSpan = Math.max(0.01, maxLat - minLat);
+    const projX = lon => PAD_L + ((lon - minLon) / lonSpan) * plotW;
+    const projY = lat => PAD_T + plotH - ((lat - minLat) / latSpan) * plotH;
+
+    const defs = svgEl("defs");
+    const cp = svgEl("clipPath", {{ id: "map-clip" }});
+    cp.appendChild(svgEl("rect", {{ x: PAD_L, y: PAD_T, width: plotW, height: plotH, rx: "4" }}));
+    defs.appendChild(cp);
+    mapSvg.appendChild(defs);
+
+    const mapLayer = svgEl("g", {{ "clip-path": "url(#map-clip)" }});
+    mapSvg.appendChild(mapLayer);
+
+    // Combine all Natural Earth 50m land rings into one SVG <path>
+    const countryBest = new Map();
+    const landParts = [];
+    (DATA.map_polygons || []).forEach(poly => {{
+      const pts = poly.p || [];
+      if (pts.length < 3) return;
+      let sx = 0, sy = 0;
+      const segs = new Array(pts.length);
+      for (let i = 0; i < pts.length; i++) {{
+        const px = projX(pts[i][0]), py = projY(pts[i][1]);
+        sx += px; sy += py;
+        segs[i] = (i === 0 ? "M" : "L") + px.toFixed(1) + " " + py.toFixed(1);
+      }}
+      landParts.push(segs.join("") + "Z");
+      const cname = poly.n || "";
+      const area = poly.a || 0;
+      if (cname && (!countryBest.has(cname) || area > countryBest.get(cname).area)) {{
+        countryBest.set(cname, {{ area, cx: sx / pts.length, cy: sy / pts.length }});
       }}
     }});
-    card.appendChild(row);
+    if (landParts.length) {{
+      mapLayer.appendChild(svgEl("path", {{
+        d: landParts.join(""), fill: "var(--map-land)", stroke: "var(--map-land-stroke)",
+        "stroke-width": "1.1", "stroke-linejoin": "round",
+      }}));
+    }}
+
+    // Round-degree graticule lines inside plot + coordinate ticks outside
+    const niceStep = span => (span <= 3 ? 0.5 : span <= 7 ? 1 : span <= 16 ? 2 : span <= 35 ? 5 : 10);
+    const lonStep = niceStep(lonSpan);
+    for (let lonVal = Math.ceil(minLon / lonStep) * lonStep; lonVal <= maxLon; lonVal += lonStep) {{
+      const gx = projX(lonVal);
+      if (gx < PAD_L + 12 || gx > W - PAD_R - 12) continue;
+      mapLayer.appendChild(svgEl("line", {{ x1: gx.toFixed(1), y1: PAD_T, x2: gx.toFixed(1), y2: H - PAD_B, stroke: "var(--map-grid)" }}));
+      mapSvg.appendChild(svgEl("text", {{
+        x: gx.toFixed(1), y: (H - PAD_B + 16).toFixed(1), "text-anchor": "middle",
+        "font-size": "10", fill: "var(--ink-3)",
+      }}, formatDegTick(lonVal, "E", "W")));
+    }}
+    const latStep = niceStep(latSpan);
+    for (let latVal = Math.ceil(minLat / latStep) * latStep; latVal <= maxLat; latVal += latStep) {{
+      const gy = projY(latVal);
+      if (gy < PAD_T + 10 || gy > H - PAD_B - 10) continue;
+      mapLayer.appendChild(svgEl("line", {{ x1: PAD_L, y1: gy.toFixed(1), x2: W - PAD_R, y2: gy.toFixed(1), stroke: "var(--map-grid)" }}));
+      mapSvg.appendChild(svgEl("text", {{
+        x: (PAD_L - 8).toFixed(1), y: (gy + 3.5).toFixed(1), "text-anchor": "end",
+        "font-size": "10", fill: "var(--ink-3)",
+      }}, formatDegTick(latVal, "N", "S")));
+    }}
+
+    const placeCoord = new Map();
+    geocoded.forEach(p => {{
+      const tx = projX(p.lon), ty = projY(p.lat);
+      placeCoord.set(p.name, {{ x: tx, y: ty, trueX: tx, trueY: ty, r: 6.5 + Math.min(10.5, p.count * 1.45) }});
+    }});
+
+    // Deterministic pairwise marker separation with early exit and squared-distance pre-check
+    const clampPt = pt => {{
+      pt.x = Math.max(PAD_L + pt.r + 3, Math.min(W - PAD_R - pt.r - 3, pt.x));
+      pt.y = Math.max(PAD_T + pt.r + 3, Math.min(H - PAD_B - pt.r - 3, pt.y));
+    }};
+    const coordList = [...placeCoord.values()];
+    for (let iter = 0; iter < 18; iter++) {{
+      let moved = false;
+      for (let i = 0; i < coordList.length; i++) {{
+        const a = coordList[i];
+        for (let j = i + 1; j < coordList.length; j++) {{
+          const b = coordList[j];
+          let dx = b.x - a.x, dy = b.y - a.y;
+          const minDist = a.r + b.r + 3.5;
+          const distSq = dx * dx + dy * dy;
+          if (distSq >= minDist * minDist) continue;
+          let dist = Math.sqrt(distSq);
+          if (dist < 0.01) {{ dx = 1; dy = 0.3; dist = Math.hypot(dx, dy); }}
+          const push = (minDist - dist) * 0.52;
+          const ux = dx / dist, uy = dy / dist;
+          a.x -= ux * push; a.y -= uy * push; clampPt(a);
+          b.x += ux * push; b.y += uy * push; clampPt(b);
+          moved = true;
+        }}
+      }}
+      if (!moved) break;
+    }}
+
+    // Connections between recorded places (birth -> death and parent birth -> child birth)
+    const routeKeys = new Set();
+    const drawRoute = (fromPl, toPl) => {{
+      if (!fromPl || !toPl || fromPl === toPl) return;
+      if (!placeCoord.has(fromPl) || !placeCoord.has(toPl)) return;
+      const key = fromPl < toPl ? `${{fromPl}}|${{toPl}}` : `${{toPl}}|${{fromPl}}`;
+      if (routeKeys.has(key)) return;
+      routeKeys.add(key);
+      const a = placeCoord.get(fromPl), b = placeCoord.get(toPl);
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (dist < 22) return;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const nx = -(b.y - a.y) / dist, ny = (b.x - a.x) / dist;
+      const lift = Math.min(34, dist * 0.16);
+      const d = `M ${{a.x.toFixed(1)}} ${{a.y.toFixed(1)}} Q ${{(mx + nx * lift).toFixed(1)}} ${{(my + ny * lift).toFixed(1)}} ${{b.x.toFixed(1)}} ${{b.y.toFixed(1)}}`;
+      mapLayer.appendChild(svgEl("path", {{
+        d, fill: "none", stroke: "var(--accent)", "stroke-width": "1.4",
+        "stroke-dasharray": "4 4", opacity: "0.48",
+      }}));
+    }};
+    DATA.people.forEach(person => {{
+      if (person.living) return;
+      drawRoute(person.birth_place, person.death_place);
+      (REL_BY_ID[person.id]?.parents || []).forEach(parId => {{
+        const par = PEOPLE_BY_ID[parId];
+        if (par && !par.living) drawRoute(par.birth_place, person.birth_place);
+      }});
+    }});
+
+    const placedBoxes = [];
+    const overlaps = box => placedBoxes.some(b => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
+    const sortedPlaces = [...geocoded].sort((a, b) => b.count - a.count);
+    sortedPlaces.forEach(p => {{
+      const {{ x, y, r }} = placeCoord.get(p.name);
+      placedBoxes.push({{ x1: x - r - 2.5, y1: y - r - 2.5, x2: x + r + 2.5, y2: y + r + 2.5 }});
+    }});
+
+    sortedPlaces.forEach(p => {{
+      const {{ x, y, trueX, trueY, r }} = placeCoord.get(p.name);
+      if (Math.hypot(x - trueX, y - trueY) > 4) {{
+        mapLayer.appendChild(svgEl("line", {{
+          x1: trueX.toFixed(1), y1: trueY.toFixed(1), x2: x.toFixed(1), y2: y.toFixed(1),
+          stroke: "var(--ink-3)", "stroke-width": "0.9", opacity: "0.55",
+        }}));
+      }}
+      const g = svgEl("g", {{ style: "cursor:pointer" }});
+      g.appendChild(svgEl("circle", {{
+        cx: x.toFixed(1), cy: y.toFixed(1), r: (r + 5).toFixed(1),
+        fill: "var(--accent)", opacity: "0.18",
+      }}));
+      const dot = svgEl("circle", {{
+        cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(1),
+        fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": "1.8",
+      }});
+      g.appendChild(dot);
+      if (p.count >= 2) {{
+        g.appendChild(svgEl("text", {{
+          x: x.toFixed(1), y: (y + 3.6).toFixed(1), "text-anchor": "middle",
+          "font-size": "10", "font-weight": "700", fill: "var(--accent-on)",
+        }}, String(p.count)));
+      }}
+      g.addEventListener("click", () => selectPlace(p.name));
+      mapLayer.appendChild(g);
+      mapMarkerByName.set(p.name, dot);
+
+      const shortLbl = p.name.split(",")[0];
+      const estW = shortLbl.length * 6.8 + 4;
+      const candidates = [
+        [r + 8, 4], [-estW - r - 8, 4],
+        [-estW / 2, -r - 8], [-estW / 2, r + 17],
+        [r + 12, -r - 6], [-estW - r - 12, -r - 6],
+        [r + 12, r + 15], [-estW - r - 12, r + 15],
+        [r + 24, -22], [-estW - r - 24, -22],
+        [r + 24, 26], [-estW - r - 24, 26],
+        [-estW / 2, -r - 26], [-estW / 2, r + 34],
+      ];
+      let chosen = null;
+      for (const [dx, dy] of candidates) {{
+        const lx = x + dx, ly = y + dy;
+        const box = {{ x1: lx - 3, y1: ly - 12, x2: lx + estW + 3, y2: ly + 4 }};
+        if (box.x1 < PAD_L + 4 || box.x2 > W - PAD_R - 4 || box.y1 < PAD_T + 4 || box.y2 > H - PAD_B - 4) continue;
+        if (!overlaps(box)) {{ chosen = {{ lx, ly, box }}; break; }}
+      }}
+      if (chosen) {{
+        placedBoxes.push(chosen.box);
+        const anchorX = chosen.lx > x ? chosen.lx - 3 : (chosen.lx + estW < x ? chosen.lx + estW + 1 : chosen.lx + estW / 2);
+        const anchorY = chosen.ly - 4;
+        if (Math.hypot(anchorX - x, anchorY - y) > r + 14) {{
+          mapLayer.appendChild(svgEl("line", {{
+            x1: x.toFixed(1), y1: y.toFixed(1), x2: anchorX.toFixed(1), y2: anchorY.toFixed(1),
+            stroke: "var(--ink-3)", "stroke-width": "0.9", opacity: "0.65",
+          }}));
+        }}
+        mapLayer.appendChild(svgEl("text", {{
+          x: chosen.lx.toFixed(1), y: chosen.ly.toFixed(1),
+          "font-size": "11.5", "font-weight": "650", fill: "var(--ink)",
+          style: "cursor:pointer; paint-order:stroke; stroke:var(--map-land); stroke-width:3.2px; stroke-linejoin:round;",
+        }}, shortLbl)).addEventListener("click", () => selectPlace(p.name));
+      }}
+    }});
+
+    [...countryBest.entries()].sort((a, b) => b[1].area - a[1].area).forEach(([cname, info]) => {{
+      if (info.area < 0.8) return;
+      if (info.cx <= PAD_L + 44 || info.cx >= W - PAD_R - 44 || info.cy <= PAD_T + 24 || info.cy >= H - PAD_B - 24) return;
+      const estW = cname.length * 7.6;
+      const box = {{ x1: info.cx - estW / 2 - 6, y1: info.cy - 12, x2: info.cx + estW / 2 + 6, y2: info.cy + 6 }};
+      if (overlaps(box)) return;
+      placedBoxes.push(box);
+      mapLayer.appendChild(svgEl("text", {{
+        x: info.cx.toFixed(1), y: info.cy.toFixed(1), "text-anchor": "middle",
+        "font-size": "11", "font-weight": "600", "letter-spacing": "0.08em",
+        fill: "var(--map-country-label)",
+      }}, cname.toUpperCase()));
+    }});
+
+    mapSvg.appendChild(svgEl("rect", {{
+      x: PAD_L, y: PAD_T, width: plotW, height: plotH, rx: "4",
+      fill: "none", stroke: "var(--line)", "stroke-width": "1",
+    }}));
   }}
-  placeList.appendChild(card);
-}});
+
+  const residentsByPlace = new Map();
+  DATA.people.forEach(person => {{
+    if (person.living) return;
+    [person.birth_place, person.death_place].forEach(pl => {{
+      if (!pl) return;
+      if (!residentsByPlace.has(pl)) residentsByPlace.set(pl, []);
+      const list = residentsByPlace.get(pl);
+      if (!list.includes(person)) list.push(person);
+    }});
+  }});
+  [...DATA.places].sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name)).forEach(p => {{
+    const item = el("div", "place-item");
+    const head = el("div", "place-item-head");
+    head.appendChild(el("span", "place-item-name", p.name));
+    head.appendChild(el("span", "badge", `${{p.count}} ${{p.count === 1 ? "event" : "events"}}`));
+    item.appendChild(head);
+    if (typeof p.lat === "number" && typeof p.lon === "number") {{
+      item.appendChild(el("div", "place-coords", formatCoord(p.lat, p.lon)));
+    }}
+    const residents = residentsByPlace.get(p.name) || [];
+    if (residents.length) {{
+      const chips = el("div", "resident-chips");
+      residents.slice(0, 6).forEach(person => {{
+        const chip = el("button", "resident-chip");
+        chip.type = "button";
+        if (person.media && person.media.length) {{
+          const img = document.createElement("img");
+          img.src = preferredMediaSrc(person.media[0].src);
+          img.alt = person.name;
+          chip.appendChild(img);
+        }} else {{
+          chip.appendChild(el("span", "chip-mono", monogramOf(person)));
+        }}
+        chip.appendChild(document.createTextNode(person.name));
+        chip.addEventListener("click", e => {{ e.stopPropagation(); focusPerson(person.id); }});
+        chips.appendChild(chip);
+      }});
+      if (residents.length > 6) {{
+        chips.appendChild(el("span", "badge", `+${{residents.length - 6}} more`));
+      }}
+      item.appendChild(chips);
+    }}
+    item.addEventListener("click", () => selectPlace(p.name));
+    placeList.appendChild(item);
+    placeRowByName.set(p.name, item);
+  }});
+}}
 
 const tl = document.getElementById("timeline-list");
 if (!DATA.timeline.length) {{

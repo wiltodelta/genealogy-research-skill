@@ -2,6 +2,13 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.1.1] - 2026-12-29
+
+### Improved
+- **Offline Geographic Place Map (`scripts/build_atlas.py`, `scripts/data/world_countries_50m.json.gz`)**: Added Public Domain Natural Earth 50m coastlines and country borders (automatically sliced per atlas viewport with `cos(midLat)` projection), deterministic marker de-clustering for dense regions, round-degree graticule ticks, collision-checked country labels, and clickable resident lists with `+N more` overflow indicators.
+- **Accurate Provenance & Citation Labels (`scripts/build_atlas.py`)**: Distinguished deterministic tonal cleanup (`FADGI/C2PA: Deterministic tonal cleanup`) from generative AI restoration in the lightbox, aligned tree legend wording (`2+ sources cited` / `0-1 source cited`) and map legend (`Connections between recorded places`), and refined dossier typography.
+- **Reader-First Documentation & Visual Identity (`README.md`, `docs/`, `assets/`, `website-content.json`)**: Reorganized `README.md` with immediate install, native Markdown Petr Vetrov homonym example, reproducible `--copy-media-from` Quickstart, paired light/dark atlas/map/lightbox screenshots, a redesigned archival `assets/icon.svg` and `assets/social-preview.png`, and split deep technical/scientific references into `docs/cli-and-architecture.md` and `docs/scientific-methods.md`.
+
 ## [4.1.0] - 2026-12-28
 
 ### Added & Upgraded
