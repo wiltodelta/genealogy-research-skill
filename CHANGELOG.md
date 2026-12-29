@@ -2,6 +2,13 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.2.0] - 2026-12-29
+
+### Improved
+- **Plain-Language Presentation for Everyday Researchers (`README.md`, `website-content.json`, plugin manifests)**: Rewrote the README, website summary, and all 5 platform plugin descriptions around clear everyday tasks (starting from family notes, importing trees from Ancestry/MyHeritage/FamilySearch/Gramps, checking old records, and connecting DNA match lists), added a 3-step beginner setup guide for first-time terminal users, and tucked raw GEDCOM/CLI snippets under collapsible sections.
+- **Single Source of Truth & Automated Release Pipeline (`release-meta.json`, `scripts/sync_release_surfaces.py`, `.github/workflows/release.yml`)**: Centralized version, descriptions, URLs, prompts, keywords, and GitHub topics in `release-meta.json`, added `--write --rebuild-demos` and `--check` enforcement in `scripts/maintain.sh` and CI (including `website-content.json` validation and `examples/darwin_wedgwood/demo/demo-meta.json` generation), and added an automated tag-triggered GitHub Release workflow.
+- **Explicit Host Safety Boundaries (`SKILL.md`, `references/autonomous-frontier.md`)**: Clarified that every research pass runs only when invoked by the user with no background daemons, cron jobs, or system services.
+
 ## [4.1.1] - 2026-12-29
 
 ### Improved

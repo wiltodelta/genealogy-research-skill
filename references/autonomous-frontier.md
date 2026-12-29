@@ -43,14 +43,14 @@ Built-in verification gates:
 - Open-license portrait verification via Wikimedia Commons `imageinfo` (`iiurlwidth=900`, `PD`/`CC0`/`CC BY`, `>= 180px`, multilingual non-portrait filename filter).
 - Atomic state persistence (`frontier_state.json`) tracking separate `expanded_parents_qids`, `expanded_side_qids`, and `enriched_qids` cursors plus a rolling 60-run history.
 
-## 3. Running as a scheduled agentic routine
+## 3. Resuming multi-session research safely
 
-When scheduling recurring unattended runs in an agent runtime:
+Every frontier pass runs **only when explicitly started by the user** — never install background daemons, cron jobs, or system services. When continuing large trees across multiple user-invoked sessions:
 
-- **Isolate git writes:** Run every unattended cycle in a fresh temporary detached git worktree off the default branch, run `scripts/gedcom_tool.py validate` and your test suite before committing, and remove the temporary worktree on exit.
-- **Unrestricted source discovery within safety rules:** Allow the agent to discover new regional archives, digitized newspapers, museum catalogs, cemetery registers, and authorized regional/VPN routes, logging newly discovered sources in a durable `lessons.md` so later runs reuse them.
-- **Human-in-the-loop handoff for CAPTCHAs and logins:** Never bypass CAPTCHAs, anti-bot walls, or paywalls. Instead, finish all independent productive work in the fire, record the blocked URL and which ancestor/branch it unlocks in a pending attention ledger (`attention.json`), and ask the operator once at the end of the session to complete the CAPTCHA or sign in.
-- **Session bounds:** Cap per-run work (e.g., `--batch 100 --max-new 250 --max-portraits 100`) and reserve the final minutes of the time limit for validation, export/atlas rebuild, persistence, and cleanup.
+- **Checkpoint cleanly in the user's workspace:** Save progress to `frontier_state.json`, validate every update with `scripts/gedcom_tool.py validate` before writing, and keep temporary working files out of the skill directory.
+- **Read-only open-source discovery within safety rules:** Search public archives, digitized newspapers, museum catalogs, and cemetery registers read-only, logging verified sources in the user's research notes so later sessions reuse them.
+- **Human-in-the-loop handoff for CAPTCHAs and logins:** Never bypass CAPTCHAs, anti-bot walls, or paywalls. Instead, finish all open-source leads in the current pass, record the blocked URL and which ancestor/branch it unlocks in a review queue, and ask the user at the end of the session to complete the CAPTCHA or sign in.
+- **Session bounds:** Cap per-pass work (e.g., `--batch 100 --max-new 250 --max-portraits 100`) and reserve the final minutes for validation, export/atlas rebuild, and cleanup.
 
 ## 4. Open APIs for agentic discovery beyond Wikidata
 

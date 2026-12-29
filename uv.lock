@@ -395,7 +395,7 @@ wheels = [
 
 [[package]]
 name = "genealogy-research-skill"
-version = "4.1.1"
+version = "4.2.0"
 source = { virtual = "." }
 
 [package.optional-dependencies]

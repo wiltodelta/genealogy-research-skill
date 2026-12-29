@@ -49,6 +49,7 @@ fi
 
 uv run --extra dev ruff check scripts tests
 uv run --extra dev pyright
+uv run --extra dev python scripts/sync_release_surfaces.py --check
 PYTHONDONTWRITEBYTECODE=1 uv run --extra dev pytest -v --durations=10
 
 lock_changed=0

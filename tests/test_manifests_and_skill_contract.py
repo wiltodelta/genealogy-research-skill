@@ -100,3 +100,34 @@ def test_icon_is_self_contained_svg_and_no_dynamic_exec_in_scripts() -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 assert node.func.id not in {"eval", "exec"}, f"Dynamic {node.func.id}() in {py_file.name}"
+
+
+def test_release_surfaces_sync_and_website_contract() -> None:
+    from scripts.sync_release_surfaces import (
+        extract_changelog_section,
+        load_release_meta,
+        sync_all,
+        validate_website_content,
+    )
+
+    assert sync_all(ROOT, write=False) == []
+    meta = load_release_meta(ROOT)
+    assert meta["version"] == _pyproject_version()
+    assert extract_changelog_section(meta["version"], ROOT)
+
+    bad_jargon = {
+        "intro": "Run the CLI right now.",
+        "requirements": "Works with Claude Code.",
+        "sections": [["Title", "Plain body text."]],
+    }
+    assert any("CLI" in err for err in validate_website_content(bad_jargon))
+
+    bad_keys = {"intro": "Hi", "requirements": "Py", "sections": [["A", "B"]], "extra": "no"}
+    assert validate_website_content(bad_keys)
+
+    bad_html = {
+        "intro": "<b>Bold</b> text",
+        "requirements": "Works everywhere.",
+        "sections": [["Title", "Plain body text."]],
+    }
+    assert validate_website_content(bad_html)

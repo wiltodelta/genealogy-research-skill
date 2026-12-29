@@ -1,0 +1,118 @@
+name: Release
+
+permissions:
+  contents: write
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish or refresh (e.g. v4.2.0)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.13
+        run: uv python install 3.13
+
+      - name: Resolve tag and verify release surfaces
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+          uv run --frozen --python 3.13 --extra dev python scripts/sync_release_surfaces.py --check
+          META_VERSION="$(python3 -c 'import json; print(json.load(open("release-meta.json"))["version"])')"
+          if [ "$META_VERSION" != "$VERSION" ]; then
+            echo "::error::Tag ${TAG} does not match release-meta.json version ${META_VERSION}"
+            exit 1
+          fi
+
+          uv run --frozen --python 3.13 --extra dev python scripts/sync_release_surfaces.py \
+            --extract-changelog "$VERSION" > /tmp/release-notes.md
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md
+          fi
+
+      - name: Sync GitHub repository About, Homepage, and Topics
+        env:
+          METADATA_TOKEN: ${{ secrets.REPO_METADATA_TOKEN }}
+        run: |
+          if [ -z "$METADATA_TOKEN" ]; then
+            echo "Skipping repo metadata sync (set REPO_METADATA_TOKEN secret to automate About/Homepage/Topics)."
+            exit 0
+          fi
+          GH_TOKEN="$METADATA_TOKEN" python3 - <<'PY'
+          import json, subprocess
+
+          meta = json.load(open("release-meta.json", encoding="utf-8"))
+          repo = "${{ github.repository }}"
+          subprocess.run(
+              [
+                  "gh",
+                  "api",
+                  "--method",
+                  "PATCH",
+                  f"repos/{repo}",
+                  "-f",
+                  f"description={meta['github_description']}",
+                  "-f",
+                  f"homepage={meta['homepage']}",
+              ],
+              check=True,
+          )
+          topics_payload = json.dumps({"names": meta["github_topics"]})
+          subprocess.run(
+              [
+                  "gh",
+                  "api",
+                  "--method",
+                  "PUT",
+                  f"repos/{repo}/topics",
+                  "--input",
+                  "-",
+              ],
+              input=topics_payload,
+              text=True,
+              check=True,
+          )
+          PY
+
+      - name: Check whether Social Preview image changed
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          PREV_TAG="$(git tag --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)"
+          if [ -n "$PREV_TAG" ] && ! git diff --quiet "$PREV_TAG" "$TAG" -- assets/social-preview.png; then
+            echo "### Manual follow-up" >> "$GITHUB_STEP_SUMMARY"
+            echo "- \`assets/social-preview.png\` changed since \`${PREV_TAG}\`. Re-upload it in GitHub Repository Settings -> Social preview (GitHub provides no public API for custom OG images)." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,0 +1,68 @@
+{
+  "version": "4.2.0",
+  "name": "genealogy-research",
+  "package_name": "genealogy-research-skill",
+  "display_name": "Genealogy Research",
+  "license": "MIT",
+  "author": {
+    "name": "Victor Kuznetsov",
+    "handle": "wiltodelta",
+    "github_url": "https://github.com/wiltodelta",
+    "website_url": "https://wiltodelta.com/"
+  },
+  "homepage": "https://wiltodelta.com/projects/genealogy-research-skill/",
+  "demo_url": "https://wiltodelta.com/projects/genealogy-research-skill/demo/",
+  "repository": "https://github.com/wiltodelta/genealogy-research-skill",
+  "brand_color": "#1E4366",
+  "logo": "./assets/icon.svg",
+  "category": "Research",
+  "supported_agents": [
+    "Claude Code",
+    "Codex",
+    "Cursor",
+    "Antigravity",
+    "OpenClaw",
+    "Grok Build",
+    "Gemini CLI"
+  ],
+  "short_description": "Trace your family history back to real historical records, check dates and namesakes locally, and share an offline interactive family atlas.",
+  "github_description": "AI genealogy assistant for tracing family history back to real records, verifying trees and DNA matches locally, and building an offline privacy-safe family atlas. By Victor Kuznetsov.",
+  "manifest_description": "Global family-history and genetic genealogy assistant: verify ancestors against real archives worldwide, keep namesakes separate, analyze DNA matches locally, and build an offline privacy-safe interactive family atlas.",
+  "long_description": "Evidence-first global family-history and genetic genealogy skill covering archives worldwide (North America, UK/Ireland, Europe, former USSR, Latin America, Middle East, Asia, Africa, and diaspora). Keeps one verified family tree compatible with Ancestry, MyHeritage, FamilySearch, and Gramps (GEDCOM 5.5.1/7.0), verifies dates and namesakes locally, combines DNA matches with archival branches, restores old portraits reversibly, and builds an offline interactive family atlas with living relatives hidden by default.",
+  "default_prompts": [
+    "Start a family tree from my family notes and tell me which historical archives to search first",
+    "Check my exported family tree file for date errors or mixed-up namesakes and build a shareable family atlas with living relatives hidden",
+    "Help me read this old handwritten birth record and check whether it matches my ancestor"
+  ],
+  "keywords": [
+    "genealogy",
+    "family-tree",
+    "family-history",
+    "archives",
+    "gedcom",
+    "dna",
+    "photo-restoration"
+  ],
+  "github_topics": [
+    "genealogy",
+    "family-tree",
+    "family-history",
+    "archives",
+    "gedcom",
+    "dna",
+    "agent-skills",
+    "ai-agent",
+    "claude-code",
+    "claude-skills",
+    "codex",
+    "cursor",
+    "gemini-cli-extension",
+    "openclaw",
+    "gramps",
+    "ocr",
+    "python",
+    "eastern-europe",
+    "ex-ussr",
+    "russian-genealogy"
+  ]
+}

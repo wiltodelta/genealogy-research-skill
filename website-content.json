@@ -1,26 +1,26 @@
 {
-  "intro": "Trace your family history back to primary records with your AI coding agent. Keep one verified family tree, run local DNA checks, explore an offline place map, and share a privacy-redacted interactive family atlas.",
-  "requirements": "Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw, Grok Build, and Gemini. Optional local tools require Python 3.11 or newer.",
+  "intro": "Trace your family history back to real historical records with your AI assistant. Keep one verified family tree, check dates and namesakes on your own computer, and share an interactive family atlas with living relatives hidden by default.",
+  "requirements": "Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw, Grok Build, and Gemini. Optional local verification and atlas helpers require Python 3.11 or newer.",
   "sections": [
     [
       "One verified family tree",
-      "Keep every ancestor, folio citation, negative search, and archival scan in one GEDCOM file with automated date, age, homonym, and proof-chain checks plus automatic backups before edits."
+      "Keep every ancestor, source citation, and family document in one standard tree file compatible with Ancestry, MyHeritage, FamilySearch, and Gramps. Every edit checks dates, ages, and look-alike namesakes automatically and saves a backup first."
     ],
     [
-      "Worldwide archives and record matching",
-      "Search open online archives across regional guides, major digital libraries, and former USSR portals in iterative rounds, keeping namesakes separate and queuing login or paid portals for a joint pass."
+      "Worldwide archive search",
+      "Follow step-by-step guides for archives across North America, Europe, Latin America, Asia, Africa, and the former USSR. Free open records are checked first, while paid or sign-in portals are queued cleanly so you stay in control."
     ],
     [
-      "Local genetic genealogy",
-      "Combine archival branches with DNA segment triangulation, match clustering, parental subtraction, visual phasing, and trio screening locally without uploading raw DNA files to third-party servers."
+      "Private DNA matching on your computer",
+      "Connect DNA match lists from Ancestry, MyHeritage, 23andMe, FTDNA, or GEDmatch to your archival branches without uploading raw genetic files to third-party servers."
     ],
     [
-      "Shareable family atlas and place map",
-      "Build an offline interactive HTML family tree with ancestor portraits, an offline place map, a timeline, and a source dossier for every person, with living relatives hidden automatically before sharing."
+      "Shareable offline family atlas",
+      "Build a standalone interactive family tree with portraits, an offline map of family towns, a timeline, and cited records for each person. Living relatives are hidden automatically before you share the folder with family."
     ],
     [
-      "Reversible historical photo restoration",
-      "Protect primary documents and metric books from generative edits, keep canonical scans untouched, and toggle restored portraits against the original with clear provenance labels."
+      "Reversible photo restoration",
+      "Keep original archival scans and portraits untouched. Compare restored portraits side by side with the original, while primary documents like birth registers and censuses stay locked against AI edits."
     ]
   ]
 }

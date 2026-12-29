@@ -1,0 +1,17 @@
+{
+  "version": "4.2.0",
+  "dataset": "Darwin-Wedgwood Historical Pedigree (1730-1943)",
+  "root_id": "@I16@",
+  "root_name": "Francis Darwin",
+  "people_count": 17,
+  "families_count": 6,
+  "portraits_count": 10,
+  "places_count": 15,
+  "proved_edges": 12,
+  "single_source_edges": 2,
+  "weak_edges": 0,
+  "total_edges": 14,
+  "inbreeding_f": 0.0625,
+  "gen3_implex": 0.25,
+  "gen3_distinct_ancestors": 6
+}
