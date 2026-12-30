@@ -51,3 +51,11 @@ def test_table_index_xlsx_and_json_and_cli_overwrite_guard(tmp_path: Path) -> No
     assert out_path.is_file()
     # Must refuse to overwrite existing output file
     assert main([str(xlsx_path), "--name-column", "surname", "--variant", "Vetrov", "--out", str(out_path)]) == 2
+
+    # Wider CSV row than header raises ValueError instead of silently truncating columns
+    import pytest
+
+    wide_csv = tmp_path / "wide.csv"
+    wide_csv.write_text("surname,village\nVetrov,Sosnovka,ExtraValue\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="exceeding header width"):
+        analyze_table(wide_csv, name_columns=["surname"], variants=["Vetrov"])

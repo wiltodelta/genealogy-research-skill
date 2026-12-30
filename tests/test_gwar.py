@@ -47,11 +47,31 @@ def test_gwar_query_body_scan_xml_and_locality_clustering(tmp_path: Path) -> Non
     assert body["indices"] == ["gwar"]
     assert body["queryFields"]["last_name"] == "Ветров"
 
-    xml = '<doc><img path="2015/01/sample_001.jpg"/><s x="10" y="20" w="100" h="30"/></doc>'
+    xml = '<doc><img path="2015/01/f.16196/sample.001.jpg"/><s x="10" y="20" w="100" h="30"/></doc>'
     parsed = parse_scan_xml(xml)
-    assert parsed["image_path"] == "2015/01/sample_001.jpg"
-    assert parsed["image_url"] == "https://gwar.mil.ru/cdn/imagesfww/2015/01/sample_001.jpg"
+    assert parsed["image_path"] == "2015/01/f.16196/sample.001.jpg"
+    assert parsed["image_url"] == "https://gwar.mil.ru/cdn/imagesfww/2015/01/f.16196/sample.001.jpg"
     assert parsed["zones"] == [{"x": "10", "y": "20", "w": "100", "h": "30"}]
+
+    # XXE / DOCTYPE declaration must be rejected rather than falling back to regex
+    with pytest.raises(ValueError, match="DOCTYPE"):
+        parse_scan_xml('<!DOCTYPE foo [<!ENTITY xxe "bad">]><doc><img path="a.jpg"/></doc>')
+
+    # Host-pinned redirect handler blocks cross-host and HTTP downgrade redirects
+    import http.client
+    import io
+    import urllib.request
+
+    from scripts.gwar import _GwarHostPinnedRedirectHandler
+
+    redir = _GwarHostPinnedRedirectHandler()
+    req = urllib.request.Request("https://gwar.mil.ru/heroes/")
+    with pytest.raises(GwarError, match="cross-host"):
+        redir.redirect_request(req, io.BytesIO(), 302, "Found", http.client.HTTPMessage(), "https://evil.example/steal")
+    with pytest.raises(GwarError, match="non-HTTPS"):
+        redir.redirect_request(
+            req, io.BytesIO(), 302, "Found", http.client.HTTPMessage(), "http://gwar.mil.ru/downgrade"
+        )
 
     hits = [
         {
@@ -88,6 +108,9 @@ def test_gwar_fetch_pages_mocked_download_and_dry_run(tmp_path: Path) -> None:
             payload: dict[str, Any] | None = None,
             as_json: bool = True,
             referer: str = "/heroes/",
+            *,
+            expect_image: bool = False,
+            retries: int = 3,
         ) -> Any:
             if path == "/heroes/":
                 return b"ok"

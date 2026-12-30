@@ -42,3 +42,12 @@ def test_build_sheets_creates_contact_strip_with_pillow(tmp_path: Path) -> None:
     assert len(sheets) == 1
     assert sheets[0].name == "strip-0001-0002.jpg"
     assert sheets[0].is_file()
+
+    import pytest
+
+    with pytest.raises(ValueError, match="per-sheet"):
+        build_sheets(frames, (0.1, 0.1, 0.9, 0.5), "none", 0, 200, 1.0, 0, out_dir)
+    with pytest.raises(ValueError, match="width"):
+        build_sheets(frames, (0.1, 0.1, 0.9, 0.5), "none", 0, 0, 1.0, 2, out_dir)
+    with pytest.raises(ValueError, match="prefix"):
+        build_sheets(frames, (0.1, 0.1, 0.9, 0.5), "none", 0, 200, 1.0, 2, out_dir, prefix="C:bad")

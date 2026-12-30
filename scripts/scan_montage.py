@@ -109,8 +109,12 @@ def build_sheets(
     """Crop the target column from each frame and stack numbered strips into JPEG sheets."""
     from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 
-    if "/" in prefix or "\\" in prefix:
+    if "/" in prefix or "\\" in prefix or ":" in prefix:
         raise ValueError("--prefix must be a filename prefix, not a path")
+    if per_sheet <= 0:
+        raise ValueError("--per-sheet must be a positive integer")
+    if width <= 0:
+        raise ValueError("--width must be a positive integer")
     nums = [frame_number(p) for p in frames]
     if len(nums) != len(set(nums)):
         raise ValueError("Duplicate frame numbers found; select an unambiguous series")

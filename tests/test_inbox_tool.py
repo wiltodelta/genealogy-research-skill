@@ -49,3 +49,6 @@ def test_inbox_submit_list_archive_and_dry_run(tmp_path: Path) -> None:
     assert len(list_patches(inbox, "archived")) == 1
 
     assert main(["--inbox-dir", str(inbox), "list", "--state", "archived"]) == 0
+
+    with pytest.raises(ValueError, match="Invalid inbox state"):
+        list_patches(inbox, "unknown")

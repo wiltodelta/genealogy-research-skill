@@ -356,3 +356,62 @@ def test_factoids_source_independence_cycles_and_conflicts() -> None:
     cyc_rep = audit_factoids(cyc)
     assert cyc_rep["valid"] is False
     assert any("cycle" in e.lower() for e in cyc_rep["errors"])
+
+    # Duplicate factoid_id error, dangling derived_from warning, and all-deprecated grade
+    edge_rep = audit_factoids(
+        [
+            {"factoid_id": "D1", "person_id": "@I1@", "claim_type": "birth_year", "claim_value": "1880"},
+            {"factoid_id": "D1", "person_id": "@I1@", "claim_type": "birth_year", "claim_value": "1881"},
+            {
+                "factoid_id": "D2",
+                "person_id": "@I1@",
+                "claim_type": "birth_year",
+                "claim_value": "1882",
+                "derived_from": "MISSING_ID",
+                "belief_status": "deprecated",
+            },
+        ]
+    )
+    assert edge_rep["valid"] is False
+    assert any("Duplicate factoid_id" in e for e in edge_rep["errors"])
+    assert any("unknown factoid_id" in w for w in edge_rep["warnings"])
+    c_dep = next(c for c in edge_rep["claims"] if c["claim_value"] == "1882")
+    assert c_dep["grade"] == "deprecated"
+
+
+def test_lossless_patch_eof_no_newline_and_calendar_edge_cases(tmp_path: Path) -> None:
+    import pytest
+
+    from scripts.proof_engine import (
+        decode_hebrew_gematria_year,
+        french_republican_to_gregorian,
+        patch_gedcom_lossless,
+    )
+
+    # EOF without trailing newline must not concatenate onto the last line
+    no_nl = tmp_path / "no_nl.ged"
+    no_nl.write_bytes(b"0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Petr /Vetrov/\n1 SEX M")
+    patch_gedcom_lossless(no_nl, person_xref="@I1@", tag="OCCU", value="Farmer", apply=True)
+    text = no_nl.read_text(encoding="utf-8")
+    assert "1 SEX M\n1 OCCU Farmer\n" in text
+    assert "1 SEX M1 OCCU" not in text
+
+    # Replacing 2 PLAC drops orphaned level-3 children (e.g. 3 MAP)
+    with_map = tmp_path / "with_map.ged"
+    with_map.write_text(
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @I1@ INDI\n1 NAME Petr /Vetrov/\n1 BIRT\n2 PLAC OldPlace\n3 MAP\n4 LATI N55\n0 TRLR\n",
+        encoding="utf-8",
+    )
+    patch_gedcom_lossless(with_map, person_xref="@I1@", tag="BIRT", subtag="PLAC", value="NewPlace", apply=True)
+    patched_map = with_map.read_text(encoding="utf-8")
+    assert "2 PLAC NewPlace\n" in patched_map and "3 MAP" not in patched_map
+
+    # Non-leap French Republican year rejects 6 Sansculottides
+    with pytest.raises(ValueError, match="Invalid day 6"):
+        french_republican_to_gregorian("6 Sansculottides An 1")
+
+    # Hebrew major-era לפ״ג without geresh decodes ה as 5000 (5684, not 5689) and rejects junk chars
+    assert decode_hebrew_gematria_year("התרפ״ד לפ״ג")["hebrew_year"] == 5684
+    with pytest.raises(ValueError, match="Unknown Hebrew numeral"):
+        decode_hebrew_gematria_year("תרפ״גXYZ")

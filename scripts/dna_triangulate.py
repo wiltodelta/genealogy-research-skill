@@ -31,18 +31,18 @@ from typing import Any, TextIO
 
 if __package__:
     from . import configure_utf8_stdio
+    from .dna_advanced import EXCESS_IBD_PILEUP_WINDOWS, normalize_chrom_id
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scripts import configure_utf8_stdio
+    from scripts.dna_advanced import EXCESS_IBD_PILEUP_WINDOWS, normalize_chrom_id
 
 log = logging.getLogger(__name__)
 
-# Known excess-IBD pileup regions (GRCh37/38 approximate coordinates)
-PILEUP_REGIONS: dict[str, list[tuple[int, int, str]]] = {
-    "6": [(25_000_000, 35_000_000, "HLA/MHC pileup region")],
-    "8": [(7_000_000, 12_000_000, "chr8p23.1 inversion pileup")],
-    "15": [(20_000_000, 30_000_000, "chr15q11-q13 pileup")],
-}
+# Single source of truth for excess-IBD pileup regions (GRCh37/38 bp coordinates)
+PILEUP_REGIONS: dict[str, list[tuple[int, int, str]]] = {}
+for _p_chr, _p_s_mb, _p_e_mb, _p_lbl in EXCESS_IBD_PILEUP_WINDOWS:
+    PILEUP_REGIONS.setdefault(_p_chr, []).append((int(_p_s_mb * 1_000_000), int(_p_e_mb * 1_000_000), _p_lbl))
 
 
 @dataclass(frozen=True)
@@ -58,28 +58,18 @@ class IbdSegment:
 
 def normalize_chrom(raw: str) -> str:
     """Normalize chromosome identifiers (`chr7`, `07`, `23`->`X`, `24`/`25`->`Y`, `26`/`M`->`MT`)."""
-    s = raw.strip().upper()
-    if s.startswith("CHR"):
-        s = s[3:]
-    if s.isdigit():
-        num = int(s)
-        if num == 23:
-            return "X"
-        if num in {24, 25}:
-            return "Y"
-        if num == 26:
-            return "MT"
-        return str(num)
-    if s in {"M", "MT", "MTDNA"}:
-        return "MT"
-    return s
+    return normalize_chrom_id(raw)
 
 
 def _to_bp(raw: str, allow_mb: bool = True) -> int:
-    cleaned = re.sub(r",(?=\d{3}(?:\D|$))", "", raw.strip()).replace(",", ".")
+    stripped = re.sub(r"\s+", "", raw.strip())
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", stripped):
+        cleaned = stripped.replace(",", "")
+    else:
+        cleaned = stripped.replace(",", ".")
     val = float(cleaned)
-    # Some vendor exports (e.g. 23andMe/GEDmatch summaries) report megabases (< 500)
-    return int(round(val * 1_000_000)) if (allow_mb and val < 500.0) else int(round(val))
+    # Some vendor exports (e.g. 23andMe/GEDmatch summaries) report megabases (< 500 with decimals or > 0)
+    return int(round(val * 1_000_000)) if (allow_mb and 0.0 < val < 500.0) else int(round(val))
 
 
 def load_ibd_csv(path: Path, fmt: str = "auto") -> list[IbdSegment]:
@@ -149,13 +139,14 @@ def load_ibd_csv(path: Path, fmt: str = "auto") -> list[IbdSegment]:
                     raise ValueError(
                         f"CSV must include columns: {sorted(required)} (or supported vendor/Familio headers)"
                     )
-                kit_a = row["kit_a"].strip()
-                kit_b = row["kit_b"].strip()
-                chrom = normalize_chrom(row["chr"])
-                start_bp = _to_bp(row["start_bp"], allow_mb=False)
-                end_bp = _to_bp(row["end_bp"], allow_mb=False)
-                cm = _parse_cm(row["cm"])
-                hint = (row.get("branch_hint") or "").strip()
+                kit_a = (row.get(raw_cols["kit_a"]) or "").strip()
+                kit_b = (row.get(raw_cols["kit_b"]) or "").strip()
+                chrom = normalize_chrom(row.get(raw_cols["chr"]) or "")
+                start_bp = _to_bp(row.get(raw_cols["start_bp"]) or "", allow_mb=False)
+                end_bp = _to_bp(row.get(raw_cols["end_bp"]) or "", allow_mb=False)
+                cm = _parse_cm(row.get(raw_cols["cm"]) or "")
+                hint_col = raw_cols.get("branch_hint")
+                hint = (row.get(hint_col) or "").strip() if hint_col else ""
 
             if not kit_a or not kit_b or kit_a == kit_b or start_bp >= end_bp:
                 continue
@@ -267,10 +258,12 @@ def triangulate_ibd(
 
 
 def _parse_cm(raw: Any) -> float:
-    """Parse numeric cM values including localized strings such as '15 сМ' or '15,5 cM'."""
+    """Parse numeric cM strings (thousands commas like '3,485 cM' and decimal commas like '15,5 cM')."""
     if isinstance(raw, (int, float)):
         return float(raw)
-    text = str(raw).strip().replace(",", ".")
+    text = str(raw).strip()
+    # Strip thousands commas (e.g. '3,485' or '1,750.2') before normalizing decimal commas ('15,5')
+    text = re.sub(r"(?<=\d),(?=\d{3}(?:\.\d+)?(?:\D|$))", "", text).replace(",", ".")
     match = re.search(r"-?\d+(?:\.\d+)?", text)
     if not match:
         raise ValueError(f"Could not parse centiMorgan value from {raw!r}")
@@ -525,6 +518,28 @@ def _parse_gt(sample_field: str) -> tuple[str, str] | None:
     return alleles[0], alleles[1]
 
 
+def _resolve_trio_vcf_indices(
+    header_line: str,
+    proband_col: str | None,
+    father_col: str | None,
+    mother_col: str | None,
+) -> tuple[int, int, int]:
+    """Resolve (proband, father, mother) column indices from a VCF `#CHROM` header line."""
+    cols = header_line.strip().split("\t")
+    if len(cols) < 12:
+        raise ValueError("Trio VCF must contain at least 3 sample columns")
+    samples = cols[9:]
+    p_name = proband_col or samples[0]
+    f_name = father_col or samples[1]
+    m_name = mother_col or samples[2]
+    if len({p_name, f_name, m_name}) != 3:
+        raise ValueError("Proband, father, and mother sample columns must be distinct")
+    for name in (p_name, f_name, m_name):
+        if name not in samples:
+            raise ValueError(f"Sample {name!r} not found in VCF header: {samples}")
+    return 9 + samples.index(p_name), 9 + samples.index(f_name), 9 + samples.index(m_name)
+
+
 def verify_trio_vcf(
     vcf_path: Path,
     proband_col: str | None = None,
@@ -537,34 +552,25 @@ def verify_trio_vcf(
         raise ValueError("min_sites must be a positive integer")
     idx_p = idx_f = idx_m = -1
     evaluated = 0
-    father_violations = 0
-    mother_violations = 0
+    father_only_violations = 0
+    mother_only_violations = 0
+    both_violations = 0
     violations: list[dict[str, Any]] = []
 
     with _open_vcf(vcf_path) as handle:
+        max_idx = -1
         for line in handle:
             if line.startswith("##"):
                 continue
             if line.startswith("#CHROM"):
-                cols = line.strip().split("\t")
-                if len(cols) < 12:
-                    raise ValueError("Trio VCF must contain at least 3 sample columns")
-                samples = cols[9:]
-                p_name = proband_col or samples[0]
-                f_name = father_col or samples[1]
-                m_name = mother_col or samples[2]
-                if len({p_name, f_name, m_name}) != 3:
-                    raise ValueError("Proband, father, and mother sample columns must be distinct")
-                for name in (p_name, f_name, m_name):
-                    if name not in samples:
-                        raise ValueError(f"Sample {name!r} not found in VCF header: {samples}")
-                idx_p = 9 + samples.index(p_name)
-                idx_f = 9 + samples.index(f_name)
-                idx_m = 9 + samples.index(m_name)
+                idx_p, idx_f, idx_m = _resolve_trio_vcf_indices(line, proband_col, father_col, mother_col)
+                max_idx = max(idx_p, idx_f, idx_m)
                 continue
             if idx_p < 0 or not line.strip():
                 continue
             cols = line.strip().split("\t")
+            if len(cols) <= max_idx:
+                continue
             chrom = cols[0]
             if _is_non_autosomal(chrom):
                 continue
@@ -576,10 +582,14 @@ def verify_trio_vcf(
             evaluated += 1
             possible = {tuple(sorted((a, b))) for a in gt_f for b in gt_m}
             if tuple(sorted(gt_p)) not in possible:
-                if not (set(gt_p) & set(gt_f)):
-                    father_violations += 1
-                if not (set(gt_p) & set(gt_m)):
-                    mother_violations += 1
+                father_bad = not (set(gt_p) & set(gt_f))
+                mother_bad = not (set(gt_p) & set(gt_m))
+                if father_bad and mother_bad:
+                    both_violations += 1
+                elif father_bad:
+                    father_only_violations += 1
+                elif mother_bad:
+                    mother_only_violations += 1
                 violations.append(
                     {
                         "chrom": normalize_chrom(chrom),
@@ -603,8 +613,9 @@ def verify_trio_vcf(
         "autosomal_sites_evaluated": evaluated,
         "min_sites_required": min_sites,
         "mendelian_violations": len(violations),
-        "father_only_incompatible": father_violations,
-        "mother_only_incompatible": mother_violations,
+        "father_only_incompatible": father_only_violations,
+        "mother_only_incompatible": mother_only_violations,
+        "both_parents_incompatible": both_violations,
         "violation_rate": round(error_rate, 6),
         "verdict": verdict,
         "trio_consistent": verdict == "mendelian-consistent",
@@ -629,29 +640,19 @@ def phase_trio_vcf(
     violations = 0
 
     with _open_vcf(vcf_path) as handle:
+        max_idx = -1
         for line in handle:
             if line.startswith("##"):
                 continue
             if line.startswith("#CHROM"):
-                cols = line.strip().split("\t")
-                if len(cols) < 12:
-                    raise ValueError("Trio VCF must contain at least 3 sample columns")
-                samples = cols[9:]
-                p_name = proband_col or samples[0]
-                f_name = father_col or samples[1]
-                m_name = mother_col or samples[2]
-                if len({p_name, f_name, m_name}) != 3:
-                    raise ValueError("Proband, father, and mother sample columns must be distinct")
-                for name in (p_name, f_name, m_name):
-                    if name not in samples:
-                        raise ValueError(f"Sample {name!r} not found in VCF header: {samples}")
-                idx_p = 9 + samples.index(p_name)
-                idx_f = 9 + samples.index(f_name)
-                idx_m = 9 + samples.index(m_name)
+                idx_p, idx_f, idx_m = _resolve_trio_vcf_indices(line, proband_col, father_col, mother_col)
+                max_idx = max(idx_p, idx_f, idx_m)
                 continue
             if idx_p < 0 or not line.strip():
                 continue
             cols = line.strip().split("\t")
+            if len(cols) <= max_idx:
+                continue
             chrom = cols[0]
             if _is_non_autosomal(chrom):
                 continue
@@ -725,6 +726,8 @@ def estimate_roh_vcf(
             if line.startswith("#CHROM"):
                 cols = line.strip().split("\t")
                 samples = cols[9:]
+                if not samples:
+                    raise ValueError("VCF must contain at least 1 sample column")
                 name = sample_col or samples[0]
                 if name not in samples:
                     raise ValueError(f"Sample {name!r} not found in VCF header: {samples}")
@@ -733,6 +736,8 @@ def estimate_roh_vcf(
             if idx_s < 0 or not line.strip():
                 continue
             cols = line.strip().split("\t")
+            if len(cols) <= idx_s:
+                continue
             chrom = normalize_chrom(cols[0])
             if chrom in {"X", "Y", "MT"}:
                 continue
@@ -969,17 +974,15 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.gedcom is not None:
                 from scripts.gedcom_tool import parse_gedcom, read_gedcom_text
-                from scripts.proof_engine import _norm_xref, _parent_edges
+                from scripts.proof_engine import _norm_xref, _parent_edges, _primary_parents
 
                 doc = parse_gedcom(read_gedcom_text(args.gedcom))
-                pedges = _parent_edges(doc, biological_only=True)
+                pedges = _parent_edges(doc, biological_only=True, primary_family_only=True)
                 ped: dict[str, tuple[str | None, str | None, str]] = {}
                 for indi in doc.records_by_tag("INDI"):
                     if not indi.xref:
                         continue
-                    elist = pedges.get(indi.xref, [])
-                    fa = next((p for p, r, _ in elist if r == "father"), None)
-                    mo = next((p for p, r, _ in elist if r == "mother"), None)
+                    fa, mo = _primary_parents(pedges.get(indi.xref, []))
                     sx_node = indi.find_first("SEX")
                     sx = sx_node.value.upper()[:1] if sx_node and sx_node.value else "U"
                     ped[indi.xref] = (fa, mo, sx)
@@ -1035,7 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
             result = visual_phase_siblings(windows, recomb_prob=args.recomb_prob)
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         return 0
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, json.JSONDecodeError) as exc:
         log.error("DNA tool failed: %s", exc)
         return 2
 

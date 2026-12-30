@@ -15,13 +15,15 @@ import shutil
 import stat
 import tempfile
 import unicodedata
+from collections import deque
 from datetime import date, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .demography import NON_BIO_PEDI as _NON_BIO_PEDI
+    from . import normalize_xref as _norm_xref
+    from .demography import is_biological_famc
     from .gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -34,7 +36,8 @@ else:
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from scripts.demography import NON_BIO_PEDI as _NON_BIO_PEDI
+    from scripts import normalize_xref as _norm_xref
+    from scripts.demography import is_biological_famc
     from scripts.gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -71,29 +74,25 @@ SHARED_CM_V4: dict[str, tuple[float, float, float]] = {
 PROOF_RANK = {"weak": 0, "single-source": 1, "proved": 2}
 
 
-def _norm_xref(raw: str) -> str:
-    s = raw.strip()
-    return s if s.startswith("@") and s.endswith("@") else f"@{s.strip('@')}@"
-
-
 def _display_name(indi: GedcomNode) -> str:
     n = indi.find_first("NAME")
     return (n.value if n else (indi.xref or "")).replace("/", "").strip()
 
 
 def _parent_edges(
-    doc: GedcomDocument, *, biological_only: bool = False
+    doc: GedcomDocument,
+    *,
+    biological_only: bool = False,
+    primary_family_only: bool = False,
 ) -> dict[str, list[tuple[str, str, GedcomNode]]]:
-    """Map child_xref -> list of (parent_xref, role_label, fam_node), optionally excluding non-biological PEDI."""
+    """Map child_xref -> list of (parent_xref, role_label, fam_node), optionally filtering PEDI and primary FAMC."""
     edges: dict[str, list[tuple[str, str, GedcomNode]]] = {}
     for indi in doc.records_by_tag("INDI"):
         if not indi.xref:
             continue
         out: list[tuple[str, str, GedcomNode]] = []
         for famc in indi.find_all("FAMC"):
-            pedi_node = famc.find_first("PEDI")
-            pedi = pedi_node.value.strip().upper() if pedi_node and pedi_node.value else "BIRTH"
-            if biological_only and pedi in _NON_BIO_PEDI:
+            if biological_only and not is_biological_famc(famc):
                 continue
             fam = doc.by_xref.get(famc.value)
             if fam is None or fam.tag != "FAM":
@@ -102,8 +101,21 @@ def _parent_edges(
                 pnode = fam.find_first(role)
                 if pnode and pnode.value in doc.by_xref:
                     out.append((pnode.value, label, fam))
+            if primary_family_only and out:
+                break
         edges[indi.xref] = out
     return edges
+
+
+def _primary_parents(edges_list: list[tuple[str, str, GedcomNode]]) -> tuple[str | None, str | None]:
+    """Extract (father_xref, mother_xref) strictly from the first/primary FAMC in an edge list."""
+    if not edges_list:
+        return None, None
+    primary_fam = edges_list[0][2]
+    same_fam = [item for item in edges_list if item[2] is primary_fam]
+    fa = next((p for p, role, _ in same_fam if role == "father"), None)
+    mo = next((p for p, role, _ in same_fam if role == "mother"), None)
+    return fa, mo
 
 
 def _grade_parent_edge(
@@ -176,9 +188,9 @@ def check_proof_chains(doc: GedcomDocument, root_xref: str, *, max_generations: 
     # Compute upstream ancestors behind every non-proved edge (so deeper weak links are never masked)
     def _upstream_ancestors(start: str, remaining_gens: int) -> set[str]:
         found: set[str] = {start}
-        q: list[tuple[str, int]] = [(start, 0)]
+        q: deque[tuple[str, int]] = deque([(start, 0)])
         while q:
-            cur, d = q.pop(0)
+            cur, d = q.popleft()
             if d >= remaining_gens:
                 continue
             for p_id, _r, _f in pedges.get(cur, ()):
@@ -211,15 +223,13 @@ def check_proof_chains(doc: GedcomDocument, root_xref: str, *, max_generations: 
     # Compute Cazes & Cazes (1996) implex I(g) and Colleau/Meuwissen-Luo inbreeding F on biological ancestors of root
     from scripts.demography import compute_implex_by_generation, compute_inbreeding_colleau
 
-    bio_pedges = _parent_edges(doc, biological_only=True)
+    bio_pedges = _parent_edges(doc, biological_only=True, primary_family_only=True)
     bio_parents: dict[str, tuple[str | None, str | None]] = {}
-    q_bio = [root]
+    q_bio: deque[str] = deque([root])
     seen_bio: set[str] = {root}
     while q_bio:
-        cur = q_bio.pop(0)
-        plist = bio_pedges.get(cur, [])
-        fa = next((p for p, role, _ in plist if role == "father"), None)
-        mo = next((p for p, role, _ in plist if role == "mother"), None)
+        cur = q_bio.popleft()
+        fa, mo = _primary_parents(bio_pedges.get(cur, []))
         if fa or mo:
             bio_parents[cur] = (fa, mo)
             for p in (fa, mo):
@@ -389,9 +399,7 @@ def calculate_relationship(
         if not indi.xref:
             continue
         for famc in indi.find_all("FAMC"):
-            pedi_node = famc.find_first("PEDI")
-            pedi = pedi_node.value.strip().upper() if pedi_node and pedi_node.value else "BIRTH"
-            if pedi in _NON_BIO_PEDI:
+            if not is_biological_famc(famc):
                 continue
             fam = doc.by_xref.get(famc.value)
             if fam is None or fam.tag != "FAM":
@@ -597,9 +605,17 @@ def patch_gedcom_lossless(
     updated_lines = list(lines)
     clean_val = re.sub(r"\s+", " ", value).strip()
 
+    def _ensure_prev_newline(insert_idx: int) -> None:
+        if insert_idx > 0 and not updated_lines[insert_idx - 1].endswith(("\n", "\r")):
+            updated_lines[insert_idx - 1] = updated_lines[insert_idx - 1] + newline
+
     if sub_up:
         ev_idx = next(
-            (i for i in range(start_idx + 1, end_idx) if updated_lines[i].strip() in (f"1 {tag_up}", f"1 {tag_up} Y")),
+            (
+                i
+                for i in range(start_idx + 1, end_idx)
+                if updated_lines[i].strip() == f"1 {tag_up}" or updated_lines[i].startswith(f"1 {tag_up} ")
+            ),
             None,
         )
         if ev_idx is not None:
@@ -611,20 +627,36 @@ def patch_gedcom_lossless(
             )
             if sub_up in _REPEATABLE_SUBTAGS:
                 # Never clobber existing citations/notes and orphan their 3 PAGE children
+                _ensure_prev_newline(ev_end)
                 updated_lines.insert(ev_end, f"2 {sub_up} {clean_val}{newline}")
             else:
                 sub_idx = next(
-                    (i for i in range(ev_idx + 1, ev_end) if updated_lines[i].startswith(f"2 {sub_up} ")),
+                    (
+                        i
+                        for i in range(ev_idx + 1, ev_end)
+                        if updated_lines[i].startswith(f"2 {sub_up} ") or updated_lines[i].strip() == f"2 {sub_up}"
+                    ),
                     None,
                 )
                 if sub_idx is not None:
-                    updated_lines[sub_idx] = f"2 {sub_up} {clean_val}{newline}"
+                    # Drop any level-3+ children belonging to the replaced subtag (e.g. 3 MAP / 3 TIME)
+                    sub_end = sub_idx + 1
+                    while sub_end < ev_end:
+                        m_lvl = re.match(r"^(\d+)\s+", updated_lines[sub_end])
+                        if m_lvl and int(m_lvl.group(1)) > 2:
+                            sub_end += 1
+                        else:
+                            break
+                    updated_lines[sub_idx:sub_end] = [f"2 {sub_up} {clean_val}{newline}"]
                 else:
+                    _ensure_prev_newline(ev_end)
                     updated_lines.insert(ev_end, f"2 {sub_up} {clean_val}{newline}")
         else:
+            _ensure_prev_newline(end_idx)
             updated_lines.insert(end_idx, f"1 {tag_up}{newline}")
             updated_lines.insert(end_idx + 1, f"2 {sub_up} {clean_val}{newline}")
     else:
+        _ensure_prev_newline(end_idx)
         updated_lines.insert(end_idx, f"1 {tag_up} {clean_val}{newline}")
 
     new_text = "".join(updated_lines)
@@ -852,9 +884,15 @@ def french_republican_to_gregorian(text: str) -> dict[str, Any]:
     rep_year = int(year_raw) if year_raw.isdigit() else _ROMAN_YEARS.get(year_raw, 0)
     if not (1 <= rep_year <= 14):
         raise ValueError(f"French Republican year must be between 1 and 14 (got {year_raw!r}).")
-    max_day = 6 if month_idx == 12 else 30
+    if month_idx == 12:
+        if rep_year < len(_FRENCH_YEAR_STARTS):
+            max_day = (_FRENCH_YEAR_STARTS[rep_year] - _FRENCH_YEAR_STARTS[rep_year - 1]).days - 360
+        else:
+            max_day = 5
+    else:
+        max_day = 30
     if not (1 <= day_num <= max_day):
-        raise ValueError(f"Invalid day {day_num} for {_FRENCH_MONTHS[month_idx]}.")
+        raise ValueError(f"Invalid day {day_num} for {_FRENCH_MONTHS[month_idx]} An {rep_year}.")
     offset = month_idx * 30 + (day_num - 1)
     dt = _FRENCH_YEAR_STARTS[rep_year - 1] + timedelta(days=offset)
     if dt > _FRENCH_END:
@@ -868,16 +906,26 @@ def french_republican_to_gregorian(text: str) -> dict[str, Any]:
 
 def decode_hebrew_gematria_year(text: str, *, minor_era: bool = True) -> dict[str, Any]:
     """Decode a Hebrew gravestone gematria year (handles ה׳ thousands prefix and לפ״ק/לפ״ג suffix)."""
-    s = re.sub(r'לפ["״\']?[קג]\s*$', "", text.strip())
+    raw = text.strip()
+    is_major_era = bool(re.search(r'לפ["״\']?ג\s*$', raw))
+    s = re.sub(r'לפ["״\']?[קג]\s*$', "", raw).strip()
     thousands = 0
     m_thou = re.match(r"^([א-ה])[׳']", s)
     if m_thou:
         thousands = _HEBREW_GEMATRIA[m_thou.group(1)] * 1000
         s = s[m_thou.end() :]
     cleaned = re.sub(r'["״׳\'\s-]', "", s)
-    total = sum(_HEBREW_GEMATRIA.get(ch, 0) for ch in cleaned)
-    if total == 0:
+    # In explicit major era (לפ״ג) without geresh, a leading ה followed by hundreds/tens denotes 5000
+    if thousands == 0 and is_major_era and len(cleaned) >= 2 and cleaned[0] in {"א", "ב", "ג", "ד", "ה"}:
+        thousands = _HEBREW_GEMATRIA[cleaned[0]] * 1000
+        cleaned = cleaned[1:]
+    if not cleaned:
         raise ValueError(f"No Hebrew numeral letters found in {text!r}")
+    total = 0
+    for ch in cleaned:
+        if ch not in _HEBREW_GEMATRIA:
+            raise ValueError(f"Unknown Hebrew numeral character {ch!r} in {text!r}")
+        total += _HEBREW_GEMATRIA[ch]
     hebrew_year = thousands + total if thousands else (total + 5000 if (minor_era and total < 1000) else total)
     ce_end = hebrew_year - 3760
     return {
@@ -960,7 +1008,7 @@ def render_fan_chart_svg(
     if root not in doc.by_xref or doc.by_xref[root].tag != "INDI":
         raise ValueError(f"Root individual {root} not found in GEDCOM.")
     gens = max(2, min(generations, 6))
-    pedges = _parent_edges(doc, biological_only=(overlay == "xdna"))
+    pedges = _parent_edges(doc, biological_only=(overlay == "xdna"), primary_family_only=(overlay == "xdna"))
     indep = _source_independence_groups(doc)
     known_sources = {s.xref for s in doc.records_by_tag("SOUR") if s.xref}
     living_ids = (
@@ -1118,9 +1166,12 @@ def audit_factoids(factoids: list[dict[str, Any]]) -> dict[str, Any]:
     by_id: dict[str, dict[str, Any]] = {}
     for idx, f in enumerate(factoids):
         fid = str(f.get("factoid_id") or f"F{idx + 1}")
+        if fid in by_id:
+            errors.append(f"Duplicate factoid_id {fid!r}")
+            continue
         by_id[fid] = f
 
-    # Resolve ultimate independent root source for each factoid, catching derived_from cycles
+    # Resolve ultimate independent root source for each factoid, catching derived_from cycles & dangling refs
     root_source: dict[str, str | None] = {}
 
     def _resolve_root(fid: str, visiting: set[str]) -> str | None:
@@ -1137,8 +1188,13 @@ def audit_factoids(factoids: list[dict[str, Any]]) -> dict[str, Any]:
         kind = str(f.get("source_kind") or "primary").strip().lower()
         derived = f.get("derived_from")
         if derived:
+            derived_id = str(derived)
+            if derived_id not in by_id:
+                warnings.append(f"Factoid {fid}: derived_from references unknown factoid_id {derived_id!r}")
+                root_source[fid] = None
+                return None
             visiting.add(fid)
-            parent_root = _resolve_root(str(derived), visiting)
+            parent_root = _resolve_root(derived_id, visiting)
             visiting.remove(fid)
             root_source[fid] = parent_root
             return parent_root
@@ -1197,7 +1253,14 @@ def audit_factoids(factoids: list[dict[str, Any]]) -> dict[str, Any]:
             )
         for val, info in sorted(val_map.items()):
             n_indep = len(info["independent_roots"])
-            grade = "proved" if n_indep >= 2 else ("single-source" if n_indep == 1 else "unverified-derivative")
+            if info["statuses"] == {"deprecated"}:
+                grade = "deprecated"
+            elif n_indep >= 2:
+                grade = "proved"
+            elif n_indep == 1:
+                grade = "single-source"
+            else:
+                grade = "unverified-derivative"
             claim_summaries.append(
                 {
                     "person_id": pid,

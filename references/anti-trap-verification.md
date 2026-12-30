@@ -58,6 +58,7 @@ Avoid arbitrary numeric "confidence percentages." Grade claims and edges with ex
 | Status | Meaning |
 |---|---|
 | `hypothesis` | Working lead; not yet backed by a verified primary record. |
+| `oral-testimony` | Recorded from a living relative or family memory; preserve exact wording and verify against primary archives. |
 | `single-source` | Supported by one verified evidence chain (even a strong primary scan). |
 | `corroborated` | Supported by at least two independent evidence chains with no unresolved material conflict. |
 | `strongly-corroborated` | Multiple independent chains including at least one direct primary record of established provenance (or archival + triangulated DNA). |

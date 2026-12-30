@@ -140,3 +140,62 @@ def test_validate_gedcom_ibi_maternal_bounds_fleury_henry_and_merge_risk_gate(tm
     assert blocked["applied"] is False
     assert blocked["risk_gate"]["blocked"] is True
     assert any("precedes birth year" in e for e in blocked["risk_gate"]["new_errors"])
+
+    # Julian century leap day 29 FEB 1900 OS -> 1900-03-13 Gregorian
+    from datetime import date
+
+    from scripts.demography import parse_exact_gedcom_date
+
+    assert parse_exact_gedcom_date("@#DJULIAN@ 29 FEB 1900") == date(1900, 3, 13)
+
+    # Adopted child excluded from biological IBI and posthumous-father crisp errors;
+    # uncertain ABT/BET marriage dates do not trigger inverted Hajnal warnings
+    adopted_ged = "\n".join(
+        [
+            "0 HEAD",
+            "1 GEDC",
+            "2 VERS 5.5.1",
+            "1 CHAR UTF-8",
+            "0 @I1@ INDI",
+            "1 NAME Ivan /Vetrov/",
+            "1 SEX M",
+            "1 BIRT",
+            "2 DATE 1840",
+            "1 DEAT",
+            "2 DATE 01 JAN 1880",
+            "1 FAMS @F1@",
+            "0 @I2@ INDI",
+            "1 NAME Marfa /Gromova/",
+            "1 SEX F",
+            "1 BIRT",
+            "2 DATE ABT 1852",
+            "1 DEAT",
+            "2 DATE 1910",
+            "1 FAMS @F1@",
+            "0 @I3@ INDI",
+            "1 NAME Petr /Vetrov/",
+            "1 SEX M",
+            "1 BIRT",
+            "2 DATE 10 JAN 1878",
+            "1 FAMC @F1@",
+            "0 @I4@ INDI",
+            "1 NAME Adopted /Vetrov/",
+            "1 SEX M",
+            "1 BIRT",
+            "2 DATE 10 MAY 1885",
+            "1 FAMC @F1@",
+            "2 PEDI ADOPTED",
+            "0 @F1@ FAM",
+            "1 HUSB @I1@",
+            "1 WIFE @I2@",
+            "1 MARR",
+            "2 DATE BET 1870 AND 1885",
+            "1 CHIL @I3@",
+            "1 CHIL @I4@",
+            "0 TRLR",
+            "",
+        ]
+    )
+    adop_rep = validate_gedcom(parse_gedcom(adopted_ged), reference_year=2026)
+    assert adop_rep["valid"] is True, adop_rep["errors"]
+    assert not any("married young" in w or "late marriage" in w for w in adop_rep["demography"]["fuzzy_warnings"])

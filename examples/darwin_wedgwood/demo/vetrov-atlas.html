@@ -312,7 +312,9 @@ const UI_STRINGS = DATA.lang === "ru"
       badgeBoth: "ЧБ · Цвет",
       badgeRestored: "ЧБ",
       badgeColor: "Цвет",
-      disclaimer: "Реставрированная копия — канонический оригинал сохранён и доступен по клику."
+      disclaimer: "Реставрированная копия — канонический оригинал сохранён и доступен по клику.",
+      sourcesHeading: "Источники и архивы",
+      notesHeading: "Заметки"
     }
   : {
       original: "Original",
@@ -321,7 +323,9 @@ const UI_STRINGS = DATA.lang === "ru"
       badgeBoth: "Restored · Color",
       badgeRestored: "Restored",
       badgeColor: "Color",
-      disclaimer: "Restored derivative - canonical original is preserved and accessible on click."
+      disclaimer: "Restored derivative - canonical original is preserved and accessible on click.",
+      sourcesHeading: "Primary & Archival Sources",
+      notesHeading: "Notes"
     };
 let FOCUSED_ID = null;
 
@@ -914,14 +918,17 @@ function renderDossier(pid) {
     panel.appendChild(sec);
   }
 
-  if (p.sources && p.sources.length) {
+  const appendDossierList = (heading, items) => {
+    if (!items || !items.length) return;
     const sec = el("div", "dossier-section");
-    sec.appendChild(el("h3", "", `Primary & Archival Sources (${p.sources.length})`));
+    sec.appendChild(el("h3", "", `${heading} (${items.length})`));
     const list = el("ul", "dossier-sources");
-    p.sources.forEach(s => list.appendChild(el("li", "", s)));
+    items.forEach(item => list.appendChild(el("li", "", item)));
     sec.appendChild(list);
     panel.appendChild(sec);
-  }
+  };
+  appendDossierList(UI_STRINGS.sourcesHeading, p.sources);
+  appendDossierList(UI_STRINGS.notesHeading, p.notes);
 }
 
 function selectPerson(pid, centerOnNode = false) {
@@ -972,10 +979,12 @@ treeViewport.addEventListener("pointermove", e => {
   treeTy = dragState.ty + (e.clientY - dragState.y);
   applyTreeTransform();
 });
-treeViewport.addEventListener("pointerup", () => {
+const endDrag = () => {
   dragState = null;
   treeViewport.classList.remove("dragging");
-});
+};
+treeViewport.addEventListener("pointerup", endDrag);
+treeViewport.addEventListener("pointercancel", endDrag);
 treeViewport.addEventListener("wheel", e => {
   e.preventDefault();
   const rect = treeViewport.getBoundingClientRect();
@@ -1031,7 +1040,12 @@ function renderPeople(filterText = "") {
   const root = document.getElementById("people-list");
   root.textContent = "";
   DATA.people
-    .filter(p => !q || p.name.toLowerCase().includes(q) || (p.birth_place || "").toLowerCase().includes(q))
+    .filter(
+      p => !q
+        || p.name.toLowerCase().includes(q)
+        || (p.birth_place || "").toLowerCase().includes(q)
+        || (p.death_place || "").toLowerCase().includes(q)
+    )
     .forEach(p => {
       const card = el("div", p.id === FOCUSED_ID ? "card highlight" : "card");
       card.id = "person-" + p.id;

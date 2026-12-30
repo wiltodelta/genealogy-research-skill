@@ -58,3 +58,15 @@ def test_bulk_ocr_pdf_uses_embedded_text_and_falls_back_to_ocr(tmp_path: Path, m
     assert "Page 1 embedded text" in (out / "page_0001.txt").read_text(encoding="utf-8")
     assert "OCR_PAGE_2" in (out / "page_0002.txt").read_text(encoding="utf-8")
     assert "=== frame 2 (chronicle.pdf#page=2) ===" in (out / "_combined_transcript.md").read_text(encoding="utf-8")
+
+    # Stem collisions (.jpg + .png with same stem) produce distinct .txt files; BCP-47 maps cleanly to Tesseract
+    coll = tmp_path / "coll"
+    coll.mkdir()
+    (coll / "scan_01.jpg").write_bytes(b"a")
+    (coll / "scan_01.png").write_bytes(b"b")
+    coll_out = tmp_path / "coll_out"
+    res_coll = process_batch(coll, coll_out, backend="command", cmd_template=cmd)
+    assert res_coll["processed_now"] == 2
+    assert (coll_out / "scan_01_jpg.txt").is_file()
+    assert (coll_out / "scan_01_png.txt").is_file()
+    assert bulk_ocr._tesseract_lang_spec("uk-UA,de-DE,pl-PL") == "ukr+deu+pol"

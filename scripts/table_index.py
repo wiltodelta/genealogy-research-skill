@@ -16,20 +16,22 @@ import logging
 import math
 import sys
 import unicodedata
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import configure_utf8_stdio
+    from . import atomic_write_bytes, configure_utf8_stdio
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import configure_utf8_stdio
+    from scripts import atomic_write_bytes, configure_utf8_stdio
 
 log = logging.getLogger(__name__)
 
 MAX_INPUT_BYTES = 32 * 1024 * 1024
+MAX_XLSX_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
 MAX_ROWS = 100_000
 MAX_COLUMNS = 256
 
@@ -97,7 +99,20 @@ def _read_xlsx(payload: bytes, sheet: str | None) -> tuple[list[str], list[tuple
         raise ValueError("Reading .xlsx requires openpyxl and defusedxml (CSV/JSON work without them)") from exc
     if not getattr(openpyxl, "DEFUSEDXML", False):
         raise ValueError("Reading .xlsx requires defusedxml to be installed and active")
-    book = openpyxl.load_workbook(io.BytesIO(payload), read_only=True, data_only=True, keep_links=False, keep_vba=False)
+    # Guard against XLSX zip-bombs before openpyxl inflates XML streams
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        total_uncompressed = sum(info.file_size for info in zf.infolist())
+        if total_uncompressed > MAX_XLSX_UNCOMPRESSED_BYTES:
+            raise ValueError(
+                f"XLSX uncompressed payload ({total_uncompressed} bytes) exceeds "
+                f"{MAX_XLSX_UNCOMPRESSED_BYTES} byte safety limit"
+            )
+    try:
+        book = openpyxl.load_workbook(
+            io.BytesIO(payload), read_only=True, data_only=True, keep_links=False, keep_vba=False
+        )
+    except Exception as exc:
+        raise ValueError(f"Invalid or corrupted .xlsx workbook: {exc}") from exc
     try:
         if sheet is None and len(book.sheetnames) != 1:
             raise ValueError(f"Workbook has multiple sheets; specify --sheet ({book.sheetnames})")
@@ -131,7 +146,8 @@ def analyze_table(
 ) -> dict[str, Any]:
     """Search a local CSV/XLSX/JSON index and group matching rows."""
     group_columns = group_columns or []
-    payload = path.read_bytes()
+    with path.open("rb") as fh:
+        payload = fh.read(MAX_INPUT_BYTES + 1)
     if len(payload) > MAX_INPUT_BYTES:
         raise ValueError("Input file exceeds 32 MiB local helper limit")
 
@@ -164,9 +180,14 @@ def analyze_table(
         cleaned = _drop_trailing_empty(values) if suffix != ".json" else values
         if not cleaned:
             continue
+        if len(cleaned) > len(header):
+            raise ValueError(
+                f"Row {row_num} has {len(cleaned)} columns, exceeding header width ({len(header)}); "
+                "add missing header names or fix unescaped delimiters"
+            )
         examined += 1
-        padded = cleaned + [""] * max(0, len(header) - len(cleaned))
-        record = dict(zip(header, padded[: len(header)], strict=True))
+        padded = cleaned + [""] * (len(header) - len(cleaned))
+        record = dict(zip(header, padded, strict=True))
         norm_fields = {col: normalize_cell(record[col]) for col in name_columns}
         found_terms: list[str] = []
         matched_cols: set[str] = set()
@@ -250,14 +271,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         encoded = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
         if args.out:
-            if args.out.exists():
+            if args.out.exists() or args.out.is_symlink():
                 raise FileExistsError(f"Output file already exists: {args.out}")
-            args.out.write_text(encoded, encoding="utf-8")
+            atomic_write_bytes(args.out, encoded.encode("utf-8"))
             log.info("Wrote table analysis to %s", args.out)
         else:
             sys.stdout.write(encoded)
         return 0
-    except (OSError, ValueError, csv.Error, zipfile.BadZipFile) as exc:
+    except (OSError, ValueError, KeyError, csv.Error, zipfile.BadZipFile, ET.ParseError) as exc:
         log.error("Table index search failed: %s", exc)
         return 2
 

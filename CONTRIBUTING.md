@@ -10,6 +10,6 @@ Thank you for contributing! Because genealogy involves living people and sensiti
    ```bash
    bash scripts/maintain.sh
    ```
-   All checks (`ruff`, `pyright`, `pytest`) must exit 0.
-4. **Keep `SKILL.md` compact (< 500 lines).** Put detailed regional or technical procedures into modular files under `references/` and link them from the Reference map in `SKILL.md`.
+   All checks (`ruff`, `ruff format --check`, `pyright`, `sync_release_surfaces.py --check`, `pytest`, plus fix-aware lockfile audit on lockfile changes or `--release`) must exit 0.
+4. **Keep `SKILL.md` compact (< 300 lines).** Put detailed regional or technical procedures into modular files under `references/` and link them from the Reference map in `SKILL.md`.
 5. **Licensing:** All original contributions are licensed under the [MIT License](LICENSE). Do not copy prose from non-MIT-compatible sources.

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.familysearch_gedcomx import parse_gedcomx
+from scripts.familysearch_gedcomx import extract_ark, parse_gedcomx
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample_gedcomx.json"
 
@@ -22,3 +22,14 @@ def test_parse_synthetic_gedcomx_preserves_arks_and_relationships() -> None:
         "person2": "p_child",
         "facts": [],
     }
+    # Canonical http:// ARK and 1:1 person-level citations are preserved
+    assert extract_ark("http://familysearch.org/ark:/61903/1:1:SYNTH-P-02") == "1:1:SYNTH-P-02"
+    p_doc = {
+        "sourceDescriptions": [
+            {
+                "about": "http://familysearch.org/ark:/61903/1:1:SYNTH-P-02",
+                "citations": [{"value": "Synthetic Parish Register Citation"}],
+            }
+        ]
+    }
+    assert parse_gedcomx(p_doc)["citations"] == ["Synthetic Parish Register Citation"]

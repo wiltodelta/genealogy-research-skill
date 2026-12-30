@@ -200,3 +200,46 @@ def test_ftdna_single_kit_csv_reciprocal_dedup_and_proband_leeds(tmp_path: Path)
     )
     assert leeds["cluster_count"] == 1
     assert leeds["clusters"][0]["members"] == ["SIB_1", "SIB_2"]
+
+
+def test_parse_cm_thousands_csv_whitespace_and_vcf_guards(tmp_path: Path) -> None:
+    import pytest
+
+    from scripts.dna_triangulate import _parse_cm, estimate_roh_vcf, load_ibd_csv, verify_trio_vcf
+
+    assert _parse_cm("3,485 cM") == pytest.approx(3485.0)
+    assert _parse_cm("1,750.2 cM") == pytest.approx(1750.2)
+    assert _parse_cm("15,5 cM") == pytest.approx(15.5)
+
+    # Leading/trailing whitespace in standard IBD CSV header is handled cleanly
+    spaced_csv = tmp_path / "spaced.csv"
+    spaced_csv.write_text(
+        " kit_a , kit_b , chr , start_bp , end_bp , cm \nA,B,1,1000000,15000000,14.5\n",
+        encoding="utf-8",
+    )
+    segs = load_ibd_csv(spaced_csv)
+    assert len(segs) == 1 and segs[0].cm == pytest.approx(14.5)
+
+    # Both-parents violation counted under both_parents_incompatible (not double-counted in *_only)
+    vcf = tmp_path / "trio.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tPROBAND\tDAD\tMOM\n"
+        "1\t1000\t.\tA\tG\t.\tPASS\t.\tGT\t1/1\t0/0\t0/0\n"
+        "1\t2000\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\t0/0\n",  # truncated line ignored cleanly
+        encoding="utf-8",
+    )
+    trio = verify_trio_vcf(vcf, min_sites=1)
+    assert trio["both_parents_incompatible"] == 1
+    assert trio["father_only_incompatible"] == 0
+    assert trio["mother_only_incompatible"] == 0
+    assert trio["verdict"] == "mendelian-inconsistent"
+
+    # Sites-only VCF raises clean ValueError instead of IndexError
+    sites_only = tmp_path / "sites.vcf"
+    sites_only.write_text(
+        "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="at least 1 sample"):
+        estimate_roh_vcf(sites_only)

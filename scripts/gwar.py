@@ -17,7 +17,6 @@ import re
 import ssl
 import sys
 import unicodedata
-import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -27,16 +26,20 @@ from typing import Any
 
 if __package__:
     from . import __version__, configure_utf8_stdio
+    from ._http import HttpFetchError, SafeRedirectHandler, build_safe_opener, http_request_bytes
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scripts import __version__, configure_utf8_stdio
+    from scripts._http import HttpFetchError, SafeRedirectHandler, build_safe_opener, http_request_bytes
 
 log = logging.getLogger(__name__)
+MAX_GWAR_JSON_BYTES = 16 * 1024 * 1024
+MAX_GWAR_SCAN_BYTES = 50 * 1024 * 1024
 
 
 class _NoDoctypeBuilder(ET.TreeBuilder):
     def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
-        raise ET.ParseError("XML DOCTYPE/ENTITY declarations are rejected")
+        raise ValueError("XML DOCTYPE/ENTITY declarations are rejected")
 
 
 def _validate_gwar_https_url(url: str) -> None:
@@ -48,10 +51,9 @@ def _validate_gwar_https_url(url: str) -> None:
         raise GwarError(f"Blocked cross-host URL in GWAR client: {host!r}")
 
 
-class _GwarHostPinnedRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
-        _validate_gwar_https_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+class _GwarHostPinnedRedirectHandler(SafeRedirectHandler):
+    def __init__(self) -> None:
+        super().__init__(_validate_gwar_https_url)
 
 
 BASE_URL = "https://gwar.mil.ru"
@@ -91,10 +93,11 @@ class GwarClient:
         self.timeout = timeout
         self.context = build_gwar_ssl_context(ca_dir)
         self.cookies = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(
-            _GwarHostPinnedRedirectHandler(),
-            urllib.request.HTTPSHandler(context=self.context),
-            urllib.request.HTTPCookieProcessor(self.cookies),
+        self.opener, _ = build_safe_opener(
+            validator=_validate_gwar_https_url,
+            ssl_context=self.context,
+            disable_proxies=True,
+            extra_handlers=(urllib.request.HTTPCookieProcessor(self.cookies),),
         )
 
     def request(
@@ -103,9 +106,11 @@ class GwarClient:
         payload: dict[str, Any] | None = None,
         as_json: bool = True,
         referer: str = "/heroes/",
+        *,
+        expect_image: bool = False,
+        retries: int = 3,
     ) -> Any:
         url = path if "://" in path else (self.base_url + path)
-        _validate_gwar_https_url(url)
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
         headers = {
             "User-Agent": f"genealogy-research-skill/{__version__} (archival research)",
@@ -113,19 +118,24 @@ class GwarClient:
         }
         if data is not None:
             headers["Content-Type"] = "application/json; charset=utf-8"
-        req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
-        log.info("GWAR request: %s %s", req.get_method(), url)
         try:
-            with self.opener.open(req, timeout=self.timeout) as resp:
-                raw = resp.read()
-                log.info("GWAR response: %s (%s bytes)", resp.status, len(raw))
-                return json.loads(raw.decode("utf-8")) if as_json else raw
-        except urllib.error.HTTPError as exc:
-            log.warning("GWAR HTTP error %s for %s", exc.code, url)
-            raise GwarError(f"GWAR HTTP error {exc.code} for {path}", status=exc.code) from exc
-        except urllib.error.URLError as exc:
-            log.warning("GWAR network error for %s: %s", url, exc.reason)
-            raise GwarError(f"GWAR network error: {exc.reason}") from exc
+            raw, _status, _ctype = http_request_bytes(
+                url,
+                method="POST" if data is not None else "GET",
+                data=data,
+                headers=headers,
+                timeout=self.timeout,
+                max_bytes=MAX_GWAR_JSON_BYTES if as_json else MAX_GWAR_SCAN_BYTES,
+                label="GWAR response",
+                retries=retries,
+                backoff_base=1.5,
+                validator=_validate_gwar_https_url,
+                opener=self.opener,
+                expect_image=expect_image,
+            )
+            return json.loads(raw.decode("utf-8")) if as_json else raw
+        except HttpFetchError as exc:
+            raise GwarError(str(exc), status=exc.status) from exc
 
 
 def build_query_body(
@@ -148,10 +158,12 @@ def build_query_body(
     }
 
 
-def parse_scan_xml(xml_text: str) -> dict[str, Any]:
+def parse_scan_xml(xml_text: str, *, base_url: str = BASE_URL) -> dict[str, Any]:
     """Extract image path, CDN URL, and highlight zones from a GWAR scan XML payload."""
     raw = str(xml_text or "")
-    img_match = re.search(r"[A-Za-z0-9_\-/]+\.(?:jpe?g|png|tiff?)", raw, flags=re.IGNORECASE)
+    if "<!doctype" in raw.casefold() or "<!entity" in raw.casefold():
+        raise ValueError("XML DOCTYPE/ENTITY declarations are rejected")
+    img_match = re.search(r"[A-Za-z0-9_.\-/]+\.(?:jpe?g|png|tiff?)", raw, flags=re.IGNORECASE)
     img_path = img_match.group(0) if img_match else None
     zones: list[dict[str, str]] = []
     try:
@@ -165,7 +177,7 @@ def parse_scan_xml(xml_text: str) -> dict[str, Any]:
             zones.append(dict(re.findall(r'([\w:]+)\s*=\s*"([^"]*)"', match.group(1))))
     return {
         "image_path": img_path,
-        "image_url": f"{BASE_URL}/cdn/imagesfww/{img_path.lstrip('/')}" if img_path else None,
+        "image_url": f"{base_url.rstrip('/')}/cdn/imagesfww/{img_path.lstrip('/')}" if img_path else None,
         "zones": zones,
     }
 
@@ -279,7 +291,10 @@ def fetch_pages(
         for idx, hit in enumerate(hits, start=1):
             raw_src = hit.get("_source") if isinstance(hit, dict) else {}
             src = raw_src if isinstance(raw_src, dict) else {}
-            scan_info = parse_scan_xml(str(src.get("image_path") or src.get("scan") or ""))
+            scan_info = parse_scan_xml(
+                str(src.get("image_path") or src.get("scan") or ""),
+                base_url=getattr(client, "base_url", BASE_URL),
+            )
             entry: dict[str, Any] = {
                 "page_id": page_id,
                 "hit_id": hit.get("_id") if isinstance(hit, dict) else "",
@@ -294,11 +309,12 @@ def fetch_pages(
                 if dry_run:
                     entry["downloaded_file"] = f"[dry-run] {target}"
                 else:
-                    if target.exists():
+                    if target.exists() or target.is_symlink():
                         raise FileExistsError(f"Refusing to overwrite existing scan: {target}")
                     download_dir.mkdir(parents=True, exist_ok=True)
-                    img_bytes = client.request(scan_info["image_url"], as_json=False)
-                    target.write_bytes(img_bytes)
+                    img_bytes = client.request(scan_info["image_url"], as_json=False, expect_image=True)
+                    with target.open("xb") as fh:
+                        fh.write(img_bytes)
                     entry["downloaded_file"] = str(target)
                     entry["sha256"] = hashlib.sha256(img_bytes).hexdigest()
             results.append(entry)

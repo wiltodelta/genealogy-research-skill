@@ -6,8 +6,13 @@
       "rin": "M2",
       "category": "family_historical_photo",
       "source_rel_path": "media/charles_darwin.webp",
+      "source_sha256": "b7dcbd5e26e7d260569f306629e0db77a288f0162346b6a94a1894b1c22c5c09",
       "restored": {
-        "rel_path": "media/charles_darwin_restored.webp",
+        "rel_path": "media/restored/charles_darwin_restored.webp",
+        "sha256": "93ee945f289838204b66f4070800660d923618dc28fc5110962b54431acf3d76",
+        "bytes": 34278,
+        "width": 334,
+        "height": 440,
         "method": "baseline"
       }
     }

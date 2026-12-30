@@ -32,10 +32,14 @@ def test_htr_search_supports_page_xml_alto_xml_json_and_blocks_doctype(tmp_path:
     page_xml = tmp_path / "p01.xml"
     page_xml.write_text(
         '<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15">'
-        "<Page><TextRegion><TextLine><TextEquiv><Unicode>Иванъ Вѣтровъ</Unicode></TextEquiv></TextLine>"
-        "</TextRegion></Page></PcGts>",
+        "<Page><TextRegion><TextLine>"
+        "<Word><TextEquiv><Unicode>Иванъ</Unicode></TextEquiv></Word>"
+        "<Word><TextEquiv><Unicode>Вѣтровъ</Unicode></TextEquiv></Word>"
+        "<TextEquiv><Unicode>Иванъ Вѣтровъ</Unicode></TextEquiv>"
+        "</TextLine></TextRegion></Page></PcGts>",
         encoding="utf-8",
     )
+    assert read_page_lines(page_xml) == ["Иванъ Вѣтровъ"]  # no Word+TextLine duplication
     alto_xml = tmp_path / "p02.xml"
     alto_xml.write_text(
         "<alto><Layout><Page><PrintSpace><TextBlock><TextLine>"

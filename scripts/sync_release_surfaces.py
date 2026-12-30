@@ -15,19 +15,19 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import configure_utf8_stdio
+    from . import atomic_write_bytes, configure_utf8_stdio
     from .build_atlas import build_atlas_data
     from .build_atlas import main as build_atlas_main
     from .gedcom_tool import main as gedcom_main
-    from .gedcom_tool import parse_gedcom
+    from .gedcom_tool import parse_gedcom, verify_restoration_manifest
     from .proof_engine import check_proof_chains
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import configure_utf8_stdio
+    from scripts import atomic_write_bytes, configure_utf8_stdio
     from scripts.build_atlas import build_atlas_data
     from scripts.build_atlas import main as build_atlas_main
     from scripts.gedcom_tool import main as gedcom_main
-    from scripts.gedcom_tool import parse_gedcom
+    from scripts.gedcom_tool import parse_gedcom, verify_restoration_manifest
     from scripts.proof_engine import check_proof_chains
 
 log = logging.getLogger(__name__)
@@ -147,27 +147,49 @@ def expected_json_manifests(meta: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _sub_required(pattern: str, repl: str, text: str, label: str) -> str:
+    updated, count = re.subn(pattern, lambda m: f"{m.group(1)}{repl}", text, count=1, flags=re.M)
+    if count != 1:
+        raise ValueError(f"Expected exactly 1 match for {label} (got {count})")
+    return updated
+
+
 def _sync_pyproject_text(text: str, meta: dict[str, Any]) -> str:
-    text = re.sub(r'^(version\s*=\s*)"[^"]*"', rf'\1"{meta["version"]}"', text, count=1, flags=re.M)
-    text = re.sub(r'^(description\s*=\s*)"[^"]*"', rf'\1"{meta["manifest_description"]}"', text, count=1, flags=re.M)
-    text = re.sub(r'^(Homepage\s*=\s*)"[^"]*"', rf'\1"{meta["homepage"]}"', text, count=1, flags=re.M)
-    text = re.sub(r'^(Repository\s*=\s*)"[^"]*"', rf'\1"{meta["repository"]}"', text, count=1, flags=re.M)
-    text = re.sub(r'^(Author\s*=\s*)"[^"]*"', rf'\1"{meta["author"]["website_url"]}"', text, count=1, flags=re.M)
+    text = _sub_required(r'^(version\s*=\s*)"[^"]*"', json.dumps(meta["version"]), text, "pyproject version")
+    text = _sub_required(
+        r'^(description\s*=\s*)"[^"]*"',
+        json.dumps(meta["manifest_description"]),
+        text,
+        "pyproject description",
+    )
+    text = _sub_required(r'^(Homepage\s*=\s*)"[^"]*"', json.dumps(meta["homepage"]), text, "pyproject Homepage")
+    text = _sub_required(r'^(Repository\s*=\s*)"[^"]*"', json.dumps(meta["repository"]), text, "pyproject Repository")
+    text = _sub_required(
+        r'^(Author\s*=\s*)"[^"]*"',
+        json.dumps(meta["author"]["website_url"]),
+        text,
+        "pyproject Author",
+    )
     return text
 
 
 def _sync_init_text(text: str, meta: dict[str, Any]) -> str:
-    return re.sub(r'^(__version__\s*=\s*)"[^"]*"', rf'\1"{meta["version"]}"', text, count=1, flags=re.M)
+    return _sub_required(r'^(__version__\s*=\s*)"[^"]*"', json.dumps(meta["version"]), text, "scripts.__version__")
 
 
 def _sync_skill_frontmatter(text: str, meta: dict[str, Any]) -> str:
     if not text.startswith("---\n"):
         raise ValueError("SKILL.md must begin with YAML frontmatter")
     _, fm_block, body = text.split("---\n", 2)
-    fm_block = re.sub(r"^(name:\s*).+$", rf'\1{meta["name"]}', fm_block, count=1, flags=re.M)
-    fm_block = re.sub(r"^(license:\s*).+$", rf'\1{meta["license"]}', fm_block, count=1, flags=re.M)
-    fm_block = re.sub(r'^(\s+author:\s*).+$', rf'\1{meta["author"]["handle"]}', fm_block, count=1, flags=re.M)
-    fm_block = re.sub(r'^(\s+version:\s*)"[^"]*"$', rf'\1"{meta["version"]}"', fm_block, count=1, flags=re.M)
+    fm_block = _sub_required(r"^(name:\s*).+$", meta["name"], fm_block, "SKILL.md name")
+    fm_block = _sub_required(r"^(license:\s*).+$", meta["license"], fm_block, "SKILL.md license")
+    fm_block = _sub_required(r"^(\s+author:\s*).+$", meta["author"]["handle"], fm_block, "SKILL.md author")
+    fm_block = _sub_required(
+        r'^(\s+version:\s*)"[^"]*"$',
+        json.dumps(meta["version"]),
+        fm_block,
+        "SKILL.md version",
+    )
     return f"---\n{fm_block}---\n{body}"
 
 
@@ -340,6 +362,7 @@ def sync_all(root: Path = ROOT, *, write: bool = False, rebuild: bool = False) -
         ("scripts/__init__.py", _sync_init_text),
         ("SKILL.md", _sync_skill_frontmatter),
     )
+    synced_texts: dict[str, str] = {}
     for rel, transform in text_targets:
         path = root / rel
         current_text = path.read_text(encoding="utf-8")
@@ -347,8 +370,11 @@ def sync_all(root: Path = ROOT, *, write: bool = False, rebuild: bool = False) -
         if write:
             if updated_text != current_text:
                 path.write_text(updated_text, encoding="utf-8")
-        elif updated_text != current_text:
-            errors.append(f"{rel} is out of sync with release-meta.json")
+            synced_texts[rel] = updated_text
+        else:
+            if updated_text != current_text:
+                errors.append(f"{rel} is out of sync with release-meta.json")
+            synced_texts[rel] = current_text
 
     # 3. website-content.json contract validation
     website_path = root / "website-content.json"
@@ -358,8 +384,9 @@ def sync_all(root: Path = ROOT, *, write: bool = False, rebuild: bool = False) -
         website_data = json.loads(website_path.read_text(encoding="utf-8"))
         errors.extend(validate_website_content(website_data))
 
-    # 4. README.md contract validation
+    # 4. README.md, SKILL.md compatibility, CHANGELOG.md, and assets contract validation
     readme_text = (root / "README.md").read_text(encoding="utf-8")
+    skill_text = synced_texts["SKILL.md"]
     for required_snippet in (
         "## Core capabilities",
         "## Quickstart",
@@ -371,15 +398,56 @@ def sync_all(root: Path = ROOT, *, write: bool = False, rebuild: bool = False) -
     for agent in meta.get("supported_agents", []):
         if agent not in readme_text:
             errors.append(f"README.md missing supported agent from release-meta.json: {agent!r}")
+        if agent not in skill_text:
+            errors.append(f"SKILL.md missing supported agent from release-meta.json: {agent!r}")
 
-    # 5. Demo rebuild / demo-meta.json parity check
+    try:
+        extract_changelog_section(meta["version"], root)
+    except ValueError as exc:
+        errors.append(str(exc))
+
+    for required_asset in (
+        "assets/icon.svg",
+        "assets/preview-atlas.png",
+        "assets/preview-atlas-dark.png",
+        "assets/preview-map.png",
+        "assets/preview-map-dark.png",
+        "assets/preview-gallery.png",
+        "assets/preview-gallery-dark.png",
+        "assets/social-preview.png",
+    ):
+        if not (root / required_asset).is_file():
+            errors.append(f"Missing required website/release asset: {required_asset}")
+
+    rest_manifest_path = root / "examples" / "darwin_wedgwood" / "restoration_manifest.json"
+    if rest_manifest_path.is_file():
+        rest_check = verify_restoration_manifest(
+            rest_manifest_path,
+            archive_root=root / "examples" / "darwin_wedgwood",
+        )
+        if not rest_check["valid"]:
+            for err in rest_check["errors"]:
+                errors.append(f"examples/darwin_wedgwood/restoration_manifest.json: {err}")
+
+    # 5. Demo rebuild / demo-meta.json & artifact parity check
     if write and rebuild:
         rebuild_demos(root)
-    demo_meta_path = root / "examples" / "darwin_wedgwood" / "demo" / "demo-meta.json"
+    demo_dir = root / "examples" / "darwin_wedgwood" / "demo"
+    demo_meta_path = demo_dir / "demo-meta.json"
     expected_demo = compute_demo_meta(root)
-    if write and not rebuild and not demo_meta_path.is_file():
-        demo_meta_path.write_text(json.dumps(expected_demo, indent=2) + "\n", encoding="utf-8")
-    elif not write:
+    if write:
+        if not rebuild:
+            atomic_write_bytes(demo_meta_path, (json.dumps(expected_demo, indent=2) + "\n").encode("utf-8"))
+    else:
+        for artifact in (
+            "darwin-atlas.html",
+            "vetrov-atlas.html",
+            "fan-collapse.svg",
+            "fan-gaps.svg",
+            "fan-xdna.svg",
+        ):
+            if not (demo_dir / artifact).is_file():
+                errors.append(f"Missing generated showcase artifact: examples/darwin_wedgwood/demo/{artifact}")
         if not demo_meta_path.is_file():
             errors.append("Missing examples/darwin_wedgwood/demo/demo-meta.json")
         else:
@@ -428,13 +496,19 @@ def main(argv: list[str] | None = None) -> int:
         help="With --write, also regenerate showcase HTML atlases, SVG fans, and demo-meta.json",
     )
     args = parser.parse_args(argv)
+    if args.rebuild_demos and not args.write:
+        parser.error("--rebuild-demos can only be used together with --write")
 
-    if args.extract_changelog:
-        body = extract_changelog_section(args.extract_changelog)
-        sys.stdout.write(body + "\n")
-        return 0
+    try:
+        if args.extract_changelog:
+            body = extract_changelog_section(args.extract_changelog)
+            sys.stdout.write(body + "\n")
+            return 0
 
-    errors = sync_all(ROOT, write=args.write, rebuild=args.rebuild_demos)
+        errors = sync_all(ROOT, write=args.write, rebuild=args.rebuild_demos)
+    except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
+        log.error("Release surface sync failed: %s", exc)
+        return 2
     if errors:
         for err in errors:
             log.error("%s", err)

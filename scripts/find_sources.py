@@ -11,6 +11,7 @@ import argparse
 import logging
 import re
 import sys
+from datetime import date
 from pathlib import Path
 from typing import NamedTuple
 
@@ -68,7 +69,10 @@ RECORD_HINTS: dict[str, tuple[str, ...]] = {
     "newspaper": ("newspaper", "gazette", "periodical", "arcanum"),
     "dna": ("dna", "ibd", "y-snp", "mtdna", "autosomal", "chromosome"),
 }
-YEAR_RANGE_RE = re.compile(r"(?<!\d)([12]\d{3})(?:\s*[-–—]\s*([12]\d{3})(?!\d))?")
+YEAR_RANGE_RE = re.compile(
+    r"(?<!\d)([12]\d{3})(?:\s*[-–—]\s*([12]\d{3}|present|now)(?!\d))?",
+    re.IGNORECASE,
+)
 
 
 class SourceRow(NamedTuple):
@@ -90,7 +94,8 @@ def parse_catalogue(text: str) -> list[SourceRow]:
         parts = [part.strip() for part in line.strip("|").split("|")]
         if len(parts) < 5:
             continue
-        grade, region, label, url, notes = parts[0], parts[1].casefold(), parts[2], parts[3], parts[4]
+        grade, region, label, url = parts[0], parts[1].casefold(), parts[2], parts[3]
+        notes = " | ".join(parts[4:])
         if set(grade.split("/")) <= {"A", "B", "C"} and url.startswith("http"):
             rows.append(SourceRow(line_no, grade, region, label, url, notes, line))
     return rows
@@ -101,9 +106,15 @@ def _priority(row: SourceRow, record: str | None, year: int | None) -> tuple[boo
     rec_match = any(word in haystack for word in RECORD_HINTS.get(record or "", ()))
     year_match = False
     if year is not None:
+        current_year = date.today().year
         for start_s, end_s in YEAR_RANGE_RE.findall(haystack):
             start_y = int(start_s)
-            end_y = int(end_s) if end_s else start_y
+            if not end_s:
+                end_y = start_y
+            elif end_s.lower() in {"present", "now"}:
+                end_y = current_year
+            else:
+                end_y = int(end_s)
             if start_y <= year <= end_y:
                 year_match = True
                 break
@@ -162,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Provide at least one search term, --region, --record, or --year")
     if args.year is not None and not (1000 <= args.year <= 2999):
         parser.error("Expected a four-digit year from 1000 to 2999")
+    if args.limit is not None and args.limit <= 0:
+        parser.error("--limit must be a positive integer")
 
     try:
         rows = parse_catalogue(args.catalog.read_text(encoding="utf-8"))

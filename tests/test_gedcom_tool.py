@@ -575,11 +575,11 @@ def test_export_json_csv_and_printable_reports_redact_living(tmp_path: Path) -> 
     exported_json = json.loads(json_out.read_text(encoding="utf-8"))
     assert len(exported_json["people"]) >= 3
     assert any("12 MAR 1892" in p["birth_date"] for p in exported_json["people"])
-    assert "Maria" not in json_out.read_text(encoding="utf-8")  # living @I4@ redacted
+    assert "Marina" not in json_out.read_text(encoding="utf-8")  # living @I4@ redacted
 
     csv_text = csv_out.read_text(encoding="utf-8")
     assert "id,name,sex,birth_date" in csv_text
-    assert "Maria" not in csv_text
+    assert "Marina" not in csv_text
 
     ahn_text = ahn_out.read_text(encoding="utf-8")
     assert "# Ahnentafel Ancestor Report" in ahn_text
@@ -587,10 +587,12 @@ def test_export_json_csv_and_printable_reports_redact_living(tmp_path: Path) -> 
     assert "## Generation 2" in ahn_text
     assert "**1. " in ahn_text
     assert "**2. " in ahn_text
+    assert "Marina" not in ahn_text
 
     book_text = book_out.read_text(encoding="utf-8")
     assert "# Family History Book" in book_text
     assert "### 2. " in book_text
+    assert "Marina" not in book_text
 
 
 def test_bundle_redacts_internally_prunes_living_sources_and_conc_spacing(tmp_path: Path) -> None:
@@ -633,3 +635,86 @@ def test_bundle_redacts_internally_prunes_living_sources_and_conc_spacing(tmp_pa
         bundled_ged = zf.read("gedcom.ged").decode("utf-8")
     assert "SecretPerson" not in bundled_ged
     assert "Living Hospital Record" not in bundled_ged
+
+
+def test_redaction_transitive_source_obje_csv_formula_calendar_and_gedcom7(tmp_path: Path) -> None:
+    import pytest
+
+    from scripts.gedcom_tool import (
+        convert_calendar,
+        export_csv,
+        export_gedcom7,
+        export_gramps_xml,
+        is_living,
+        parse_gedcom,
+        redact_gedcom_document,
+        verify_restoration_manifest,
+    )
+
+    # 1. Surviving SOUR -> OBJE / NOTE transitive reachability + CONC-split living name scrub
+    ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @M1@ OBJE\n1 FILE media/parish_scan.jpg\n"
+        "0 @N1@ NOTE Independence-Group: parish-1892\n"
+        "0 @S1@ SOUR\n1 TITL Parish Register 1892\n1 OBJE @M1@\n1 NOTE @N1@\n"
+        "0 @I1@ INDI\n1 NAME Petr /Vetrov/\n1 BIRT\n2 DATE @#DJULIAN@ ABT 1890\n2 SOUR @S1@\n"
+        "1 DEAT\n2 DATE 1950\n1 NOTE Met Marina \n2 CONC Viktorovna at station\n"
+        "0 @I2@ INDI\n1 NAME Marina Viktorovna /Vetrov/\n1 BIRT\n2 DATE 1990\n1 RESN privacy\n"
+        "0 @F1@ FAM\n1 HUSB @I1@\n1 MARR N\n1 NO CHIL\n2 SOUR @S1@\n"
+        "0 TRLR\n"
+    )
+    doc = parse_gedcom(ged)
+    redacted, _ = redact_gedcom_document(doc, reference_year=2026)
+    assert "@M1@" in redacted.by_xref and "@N1@" in redacted.by_xref
+    petr_note = redacted.by_xref["@I1@"].find_first("NOTE")
+    assert petr_note is not None and "Marina Viktorovna" not in petr_note.full_text()
+
+    # 2. GEDCOM 7 preserves NO CHIL children and formats ABT JULIAN 1890
+    g7 = export_gedcom7(doc)
+    assert "1 NCHI 0\n2 SOUR @S1@" in g7
+    assert "2 DATE ABT JULIAN 1890" in g7
+
+    # 3. Gramps XML skips MARR N and handles slashless NAME without duplicating surname
+    gxml = export_gramps_xml(parse_gedcom("0 HEAD\n0 @I1@ INDI\n1 NAME Ivan Vetrov\n0 @F1@ FAM\n1 MARR N\n0 TRLR\n"))
+    assert "<first>Ivan</first>" in gxml and "<surname>Vetrov</surname>" in gxml
+    assert "<type>Marriage</type>" not in gxml
+
+    # 4. CSV export neutralizes leading spreadsheet formula triggers (=, +, -, @)
+    csv_out = export_csv(parse_gedcom("0 HEAD\n0 @I1@ INDI\n1 NAME =CMD() /Vetrov/\n0 TRLR\n"))
+    assert "'@I1@" in csv_out and "'=CMD() /Vetrov/" in csv_out
+
+    # 5. Julian/Gregorian offset in March 1900 (before Mar 13 NS -> offset 12) + boundary OverflowError -> ValueError
+    assert convert_calendar("1900-02-28", "julian-to-gregorian")["offset_days"] == 12
+    assert convert_calendar("1900-03-01", "gregorian-to-julian")["offset_days"] == 12
+    with pytest.raises(ValueError):
+        convert_calendar("0001-01-01", "julian-to-gregorian")
+
+    # 6. verify_restoration_manifest rejects media/restored/../photos traversal
+    (tmp_path / "media" / "photos").mkdir(parents=True)
+    (tmp_path / "media" / "restored").mkdir(parents=True)
+    orig = tmp_path / "media" / "photos" / "a.jpg"
+    orig.write_bytes(b"img")
+    man = tmp_path / "restoration_manifest.json"
+    man.write_text(
+        json.dumps(
+            {
+                "entries": {
+                    "M1": {
+                        "source_rel_path": "media/photos/a.jpg",
+                        "source_sha256": "x",
+                        "restored": {"rel_path": "media/restored/../photos/a.jpg", "bytes": 3, "sha256": "x"},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert verify_restoration_manifest(man, archive_root=tmp_path)["valid"] is False
+
+    # 7. is_living child depth-1 threshold (90y, not 105y): undated parent with 1930 child is deceased in 2026
+    depth_ged = parse_gedcom(
+        "0 HEAD\n0 @I1@ INDI\n1 NAME Parent /Vetrov/\n1 FAMS @F1@\n"
+        "0 @I2@ INDI\n1 NAME Child /Vetrov/\n1 BIRT\n2 DATE 1930\n1 FAMC @F1@\n"
+        "0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I2@\n0 TRLR\n"
+    )
+    assert is_living(depth_ged.by_xref["@I1@"], reference_year=2026, doc=depth_ged) is False

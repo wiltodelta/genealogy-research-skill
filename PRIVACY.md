@@ -5,7 +5,7 @@ Genealogy Research works with files in your workspace. Depending on the task, th
 ## What can leave your workspace
 
 - **AI agent.** Your agent may send prompts, file contents and command output to its provider. Check the agent’s permissions and privacy settings before opening a family folder. Remove private details from the copy you share.
-- **Archive searches.** The GWAR tool sends your search fields, such as a surname, to `gwar.mil.ru`. If your agent searches other sites, those sites receive the queries it sends.
+- **Archive and library helpers.** The GWAR tool (`scripts/gwar.py`) sends your search fields, such as a surname, to `gwar.mil.ru`. The frontier crawler (`scripts/frontier_crawler.py`) sends Wikidata QIDs and Wikipedia/Wikimedia Commons titles from your GEDCOM to `wikidata.org`, `wikipedia.org`, and `wikimedia.org` (never for living individuals). The IIIF helper (`scripts/iiif_fetch.py`) fetches manifests and page images from the public IIIF URLs you supply. If you use `scripts/bulk_ocr.py --backend command`, your configured external command receives the scan paths you pass.
 - **Photo restoration.** The `baseline` command processes photos locally with OpenCV. The `restore` command sends the selected image and instructions to Google Gemini. A second pass can send the restored image for colorization. Use `restore --dry-run` to check the plan without calling Gemini.
 
 The skill instructs the agent to ask before uploading personal documents, photos or DNA data. If you run a command yourself, check what it sends before you run it.

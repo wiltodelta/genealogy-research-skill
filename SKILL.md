@@ -2,7 +2,7 @@
 name: genealogy-research
 description: Global archival and genetic genealogy research skill for anyone tracing family history worldwide (North America, UK/Ireland, Western/Northern/Eastern Europe, ex-USSR/Russian Empire, Latin America, Middle East, Asia, Africa, and diaspora). GEDCOM 5.5.1 single source of truth, BCG GPS & FAN Club methodology, oral history interviews, interactive HTML atlas with photo gallery and living-person redaction, DNA triangulation, historical photo restoration, 4-tier frontier crawler, and printable Ahnentafel/Family Book reports. Replies in the user's language. Excludes tracking living people, exposing current contacts or addresses, bypassing access controls or CAPTCHAs, and asserting biological kinship without independent confirmation.
 license: MIT
-compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
+compatibility: Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw / Clawdbot, Grok Build, Gemini CLI, and other Agent Skills runtimes. Python 3.11+ enables local GEDCOM, DNA, atlas, OCR, montage, inbox, and source-catalog helpers; all core methods also work without optional packages.
 metadata:
   author: wiltodelta
   version: "4.2.1"
@@ -55,7 +55,7 @@ Read `references/anti-trap-verification.md` whenever interpreting a negative sea
 4. **Read a settlement's full revision return.** Households with the same surname can be split across unrelated entries, end-of-village transfer/departure sections (`выбывшие`, `переведены`, `отданы в рекруты`) frequently hold the missing link, and multi-owner villages may have separate returns per estate/landowner. Never exclude a surname until the entire return and all relevant estate returns are checked.
 5. **Purge homonyms systematically.** Keep competing namesakes as separate `@I...@` records until discriminating features (parents, spouse, siblings, residence, estate, witnesses, military unit, or DNA) resolve identity. A shared full name, approximate age, and village alone do not justify a merge.
 6. **Preserve calendar style.** Keep Old Style (Julian) and New Style (Gregorian) dates explicit; distinguish birth date from baptism date (especially across month or year boundaries).
-7. **Evidence grading without fake percentages.** Grade claims with explainable statuses: `hypothesis`, `single-source`, `corroborated`, `strongly-corroborated`, `contradicted`, `unresolved`.
+7. **Evidence grading without fake percentages.** Grade claims with explainable statuses: `hypothesis`, `oral-testimony`, `single-source`, `corroborated`, `strongly-corroborated`, `contradicted`, `unresolved`.
 
 ## 5-Minute Zero-Friction Onboarding (4 Entry Paths)
 
@@ -122,19 +122,19 @@ Genealogy research is inherently multi-sprint: each verified document uncovers n
 
 | Script | Purpose |
 |---|---|
-| `scripts/gedcom_tool.py` | Validate GEDCOM 5.5.1 (pointers, cycles, calendar dates, chronology, homonyms, independence groups, living, unlinked/orphaned media), proof-chain auditor (`check`), relative interview generator (`questions`), kinship/Wright's $F$/Shared cM v4 calculator (`rel`), byte-preserving GEDCOM `patch` with diff/backups, multi-calendar converter (`calendar`: Julian/Gregorian/French Republican/Hebrew gematria/Cyrillic numerals), media manifest, export Gramps XML / GEDCOM 7.0 / JSON / CSV, printable `report` (`ahnentafel`, `family-book`), bundle `.gdz` / `.gpkg`, `research-log`, and `record-update` |
+| `scripts/gedcom_tool.py` | Validate GEDCOM 5.5.1 (pointers, cycles, calendar dates, chronology, homonyms, independence groups, living, unlinked/orphaned media), proof-chain auditor (`check`), relative interview generator (`questions`), kinship/Wright's $F$/Shared cM v4 calculator (`rel`), byte-preserving GEDCOM `patch` with diff/backups, SVG `fan`, Factoid audit (`factoids`), multi-calendar `calendar` (Julian/Gregorian/French Republican/Hebrew gematria/Cyrillic numerals), `manifest` / `verify-manifest` / `verify-restorations`, `export` (Gramps XML / GEDCOM 7.0 / JSON / CSV), printable `report` (`ahnentafel`, `family-book`), `bundle` (`.gdz` / `.gpkg`), `research-log`, and `record-update` |
 | `scripts/demography.py` | Peer-reviewed historical demography, age-heaping (Whipple/ABCC/Myers), Fleury-Henry `MF/MO/EF/EO`, crisp/fuzzy biological bounds, Colleau $F$, and Cazes implex $I(g)$ backing `gedcom_tool.py validate` and `check` |
 | `scripts/proof_engine.py` | Core stdlib engine backing `gedcom_tool.py check`, `questions`, `rel`, `patch` (with Merge Risk Gate), `factoids` (Factoid/Persona independence audit), `fan`, and extended `calendar` conversions |
-| `scripts/dna_advanced.py` | Population-genetics v2 stdlib math backing `dna_triangulate.py banyan` (sex-specific + interference), `crest-2nd`, `filter-ibd` (ERSA 2.0 pile-up mask), `ancestor-ibd` (DRUID), `roh-audit` (`hapROH`), `npe-prior`, `leiden-icw`, `xdna-filter`, `ydna-tmrca` (Helgason `--callable-bp`), and `visual-phase` |
-| `scripts/match_score.py` | Global probabilistic record linkage (Fellegi-Sunter LLR + TF + polyphyletic prior + ABE margin guard, 2-step `household-rank`, lightweight BMPM, Daitch-Mokotoff, Double Metaphone, Jaro-Winkler, 10 global naming systems) |
-| `scripts/iiif_fetch.py` | Universal IIIF Presentation v2/v3 manifest parser & Image API URL builder / polite downloader (10+ national libraries) |
+| `scripts/dna_advanced.py` | Population-genetics v2 stdlib math backing `dna_triangulate.py` v2 subcommands (`banyan`, `crest-2nd`, `filter-ibd`, `ancestor-ibd`, `roh-audit`, `npe-prior`, `leiden-icw`, `xdna-filter`, `ydna-tmrca`, `visual-phase`) |
+| `scripts/match_score.py` | Global probabilistic record linkage (`phonetic`, `normalize`, `score`, `rank`, 2-step `household-rank`; Fellegi-Sunter LLR + TF + polyphyletic prior + ABE margin guard, BMPM, Daitch-Mokotoff, Double Metaphone, Jaro-Winkler, 10 global naming systems) |
+| `scripts/iiif_fetch.py` | Universal IIIF Presentation v2/v3 manifest parser & Image API URL builder / polite downloader (12 national libraries, DNS-pinned SSRF guard) |
 | `scripts/build_atlas.py` | Build standalone static HTML atlas (tree, Photo Gallery view, geocoded map, military/repression timeline, updates feed, restored/colorized photo lightbox with `Original \| Restored \| Color` toggle, multi-edition isolation, and automatic living-person redaction) |
 | `scripts/restore_photos.py` | Historical photo classification (`inventory` with hard archival-document guard + HSV/CIELAB color check), deterministic OpenCV `baseline`, two-step Gemini/Nano Banana `restore`, WebP `promote`, and `sync-cutouts` |
-| `scripts/dna_triangulate.py` | IBD segment triangulation (standard + Familio), ICW shared-match clustering, parental subtraction (`subtract`), Y-SNP/mtDNA compatibility, raw VCF trio Mendelian verification & phasing, and ROH endogamy check |
+| `scripts/dna_triangulate.py` | IBD triangulation (`ibd`), ICW clustering (`icw`, `leiden-icw`), parental `subtract`, `haplogroup`, raw VCF trio (`verify-trio`, `phase-trio`, `roh`), and population-genetics v2 (`banyan`, `crest-2nd`, `filter-ibd`, `ancestor-ibd`, `roh-audit`, `npe-prior`, `xdna-filter`, `ydna-tmrca`, `visual-phase`) |
 | `scripts/inbox_tool.py` | Relatives crowdsourcing inbox CLI (`submit`, `list`, `archive` with `--dry-run`) keeping unverified testimony separated until reconciled |
 | `scripts/find_sources.py` | Search `references/seed-sources.md` by region, record type, year, or keyword |
 | `scripts/table_index.py` | Search and group local CSV/XLSX/JSON archival indexes and call-number crosswalks |
-| `scripts/gwar.py` | Search `gwar.mil.ru` WWI records, fetch/download linked scans (`pages`), and cluster hits by locality (`cluster`) using isolated Russian Trusted Root CA (`scripts/ca/`) |
+| `scripts/gwar.py` | Search `gwar.mil.ru` WWI records (`search`), parse scan XML (`parse-scan`), fetch/download linked scans (`pages`), and cluster hits by locality (`cluster`) using isolated Russian Trusted Root CA (`scripts/ca/`) |
 | `scripts/htr_search.py` | Fuzzy pre-reform Cyrillic and Latin HTR/OCR search across PAGE XML, ALTO, JSON, and TXT pages |
 | `scripts/bulk_ocr.py` | Resumable, pluggable bulk OCR runner (custom VLM/neural `--cmd`, optional `macos-vision` on macOS, or fallback) writing per-frame transcripts for `htr_search.py` |
 | `scripts/scan_montage.py` | Build numbered contact strips from unindexed scan runs and audit filename-number gaps |
@@ -184,4 +184,4 @@ Load only the references relevant to the active task:
 
 ## Attribution
 
-Portions of the regional source catalog, specialized regional/method references, anti-trap verification rules, isolated GWAR CA bundle, and CLI helper designs are adapted under the MIT License from [DenisSergeevitch/ex-ussr-kinship-research](https://github.com/DenisSergeevitch/ex-ussr-kinship-research) (Copyright (c) 2026 Denis Shiryaev). We also acknowledge [Claude Genealogy Skills](https://github.com/ilenkov4you/claude-genealogy-skills) by Dmitrii Ilenkov for inspiring our separate archive-request checklist and resumable OCR structure. See `LICENSE` for full terms.
+Portions of the regional source catalog, specialized regional/method references, anti-trap verification rules, isolated GWAR CA bundle, and CLI helper designs are adapted under the MIT License from [DenisSergeevitch/ex-ussr-kinship-research](https://github.com/DenisSergeevitch/ex-ussr-kinship-research) (Copyright (c) 2026 Denis Shiryaev). We also acknowledge [Claude Genealogy Skills](https://github.com/ilenkov4you/claude-genealogy-skills) by Dmitrii Ilenkov for inspiring our separate archive-request checklist and resumable OCR structure. See `LICENSE` and `THIRD_PARTY_NOTICES.md` for full terms.

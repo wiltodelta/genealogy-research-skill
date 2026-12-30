@@ -30,6 +30,7 @@ import tarfile
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -47,6 +48,7 @@ if __package__:
         normalize_xref,
         strip_dot_slash_prefix,
     )
+    from .demography import is_biological_famc
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scripts import (
@@ -60,6 +62,7 @@ else:
         normalize_xref,
         strip_dot_slash_prefix,
     )
+    from scripts.demography import is_biological_famc
 
 log = logging.getLogger(__name__)
 
@@ -246,6 +249,12 @@ def event_year(record: GedcomNode, tag: str) -> int | None:
     return extract_year(date_node.value if date_node else None)
 
 
+_BEF_RE = re.compile(r"\bBEF\b")
+_AFT_RE = re.compile(r"\bAFT\b")
+_BET_FROM_RE = re.compile(r"\b(?:BET|FROM)\b")
+_APPROX_RE = re.compile(r"\b(?:ABT|EST|CAL)\b")
+
+
 def _event_year_bounds(record: GedcomNode, tag: str) -> tuple[int | None, int | None]:
     """Return (earliest_possible_year, latest_possible_year) honoring GEDCOM BEF/AFT/BET/ABT modifiers."""
     event = record.find_first(tag)
@@ -258,13 +267,17 @@ def _event_year_bounds(record: GedcomNode, tag: str) -> tuple[int | None, int | 
     years = extract_years(raw)
     if not years:
         return None, None
-    if "BEF" in raw:
-        return None, max(years)
-    if "AFT" in raw:
-        return min(years), None
-    if len(years) >= 2 and ("BET" in raw or "FROM" in raw):
+    has_bef = bool(_BEF_RE.search(raw))
+    has_aft = bool(_AFT_RE.search(raw))
+    if has_aft and has_bef and len(years) >= 2:
         return min(years), max(years)
-    if any(tok in raw for tok in ("ABT", "EST", "CAL")):
+    if has_bef:
+        return None, max(years)
+    if has_aft:
+        return min(years), None
+    if len(years) >= 2 and _BET_FROM_RE.search(raw):
+        return min(years), max(years)
+    if _APPROX_RE.search(raw):
         return min(years) - 5, max(years) + 5
     return years[0], years[0]
 
@@ -325,12 +338,13 @@ def is_living(indi: GedcomNode, reference_year: int | None = None, doc: GedcomDo
     # 4. Multi-generation historical-parent inference: if any descendant at depth d >= 1
     # was born long enough ago that this undated ancestor would exceed the living cutoff, mark non-living.
     if doc is not None and indi.xref:
-        q_desc: list[tuple[GedcomNode, int]] = [(indi, 0)]
+        q_desc: deque[tuple[GedcomNode, int]] = deque([(indi, 0)])
         seen_desc: set[str] = {indi.xref}
         while q_desc:
-            cur_node, depth = q_desc.pop(0)
+            cur_node, depth = q_desc.popleft()
             if depth >= 6:
                 continue
+            child_depth = depth + 1
             for fams in cur_node.find_all("FAMS"):
                 fam = doc.by_xref.get(fams.value)
                 if fam is None:
@@ -340,18 +354,23 @@ def is_living(indi: GedcomNode, reference_year: int | None = None, doc: GedcomDo
                     if child is None or not child.xref or child.xref in seen_desc:
                         continue
                     seen_desc.add(child.xref)
-                    min_desc_age = max(DEFAULT_LIVING_CUTOFF_YEARS - 15 * depth, 60)
+                    min_desc_age = max(DEFAULT_LIVING_CUTOFF_YEARS - 15 * child_depth, 60)
                     for tag in ("BIRT", "CHR"):
                         cev = child.find_first(tag)
                         if cev is None:
                             continue
                         cdate = cev.find_first("DATE")
-                        if cdate is None or "AFT" in cdate.value.upper():
+                        if cdate is None:
+                            continue
+                        c_upper = cdate.value.upper()
+                        if _AFT_RE.search(c_upper):
                             continue
                         cyears = extract_years(cdate.value)
-                        if cyears and (ref_year - max(cyears)) >= min_desc_age:
-                            return False
-                    q_desc.append((child, depth + 1))
+                        if cyears:
+                            latest_c_birth = max(cyears) + (5 if _APPROX_RE.search(c_upper) else 0)
+                            if (ref_year - latest_c_birth) >= min_desc_age:
+                                return False
+                    q_desc.append((child, child_depth))
     return True
 
 
@@ -565,6 +584,8 @@ def validate_gedcom(doc: GedcomDocument, reference_year: int | None = None) -> d
             child = doc.by_xref.get(child_ref.value)
             if child is None:
                 continue
+            if any(cfamc.value == fxref and not is_biological_famc(cfamc) for cfamc in child.find_all("FAMC")):
+                continue
             cb_min, cb_max = _event_year_bounds(child, "BIRT")
             if cb_min is None and cb_max is None:
                 continue
@@ -707,7 +728,10 @@ def _compile_living_scrub_pattern(
             continue
         for nm in _all_display_names(indi):
             parts = nm.split()
-            variants = [nm] + ([" ".join(parts[:2])] if len(parts) >= 3 else [])
+            variants = [nm]
+            if len(parts) >= 3:
+                variants.append(" ".join(parts[:2]))
+                variants.append(f"{parts[0]} {parts[-1]}")
             for tok in variants:
                 if sum(ch.isalpha() for ch in tok) >= 5 and tok.casefold() not in deceased_blob:
                     tokens.append(tok)
@@ -717,11 +741,28 @@ def _compile_living_scrub_pattern(
     return re.compile(r"(?<!\w)(?:" + "|".join(ordered) + r")(?!\w)", re.IGNORECASE)
 
 
+_SCRUB_TEXT_TAGS = frozenset(
+    {"TITL", "NOTE", "TEXT", "PAGE", "CONT", "CONC", "OCCU", "ADDR", "AUTH", "PUBL", "ABBR", "PLAC"}
+)
+
+
 def _scrub_node_tree(node: GedcomNode, pattern: re.Pattern[str]) -> None:
-    if node.tag in {"TITL", "NOTE", "TEXT", "PAGE", "CONT", "CONC"} and node.value:
-        node.value = pattern.sub("[Living]", node.value)
+    if node.tag in _SCRUB_TEXT_TAGS:
+        has_cont_conc = any(c.tag in {"CONT", "CONC"} for c in node.children)
+        if has_cont_conc:
+            joined = node.full_text()
+            scrubbed = pattern.sub("[Living]", joined)
+            if scrubbed != joined:
+                lines = scrubbed.split("\n")
+                node.value = lines[0]
+                non_cont = [c for c in node.children if c.tag not in {"CONT", "CONC"}]
+                cont_nodes = [GedcomNode(level=node.level + 1, tag="CONT", value=ln) for ln in lines[1:]]
+                node.children = cont_nodes + non_cont
+        elif node.value:
+            node.value = pattern.sub("[Living]", node.value)
     for child in node.children:
-        _scrub_node_tree(child, pattern)
+        if child.tag not in {"CONT", "CONC"} or node.tag not in _SCRUB_TEXT_TAGS:
+            _scrub_node_tree(child, pattern)
 
 
 def redact_gedcom_document(
@@ -790,8 +831,9 @@ def redact_gedcom_document(
     for subm in cloned.records_by_tag("SUBM"):
         subm.children = [GedcomNode(level=1, tag="NAME", value="Redacted Submitter")]
 
-    # Collect still-referenced top-level NOTE / OBJE / SOUR pointers across surviving records
+    # Collect still-referenced top-level NOTE / OBJE / SOUR pointers transitively from surviving roots
     referenced_ptrs: set[str] = set()
+    ref_queue: deque[GedcomNode] = deque()
 
     def _walk_refs(node: GedcomNode) -> None:
         if (
@@ -799,14 +841,20 @@ def redact_gedcom_document(
             and node.tag in {"NOTE", "OBJE", "SOUR"}
             and node.value.startswith("@")
             and node.value.endswith("@")
+            and node.value not in referenced_ptrs
         ):
             referenced_ptrs.add(node.value)
+            target_rec = cloned.by_xref.get(node.value)
+            if target_rec is not None and target_rec.tag in {"NOTE", "OBJE", "SOUR"}:
+                ref_queue.append(target_rec)
         for child in node.children:
             _walk_refs(child)
 
     for rec in cloned.records:
         if rec.tag not in {"NOTE", "OBJE", "SOUR"}:
             _walk_refs(rec)
+    while ref_queue:
+        _walk_refs(ref_queue.popleft())
 
     cloned.records = [
         rec
@@ -830,7 +878,8 @@ def _probe_image_dimensions(path: Path) -> tuple[int | None, int | None]:
 
         with Image.open(path) as img:
             return img.size[0], img.size[1]
-    except Exception:
+    except Exception as exc:
+        log.debug("Could not probe image dimensions for %s: %s", path, exc)
         return None, None
 
 
@@ -930,6 +979,10 @@ def verify_restoration_manifest(
         return {"valid": False, "checked_entries": 0, "verified_derivatives": 0, "errors": errors}
 
     media_by_rin = _load_media_manifest_index(media_manifest_path) if media_manifest_path is not None else None
+    variant_specs = (
+        ("restored", "media/restored/", (root / "media/restored/").resolve()),
+        ("colorized", "media/colorized/", (root / "media/colorized/").resolve()),
+    )
 
     for rin_key, entry in sorted(entries.items()):
         if not isinstance(entry, dict):
@@ -968,7 +1021,7 @@ def verify_restoration_manifest(
                     errors.append(f"Source SHA-256 differs from media_manifest.json for {rin_key}")
 
         found_variant = False
-        for variant, expected_prefix in (("restored", "media/restored/"), ("colorized", "media/colorized/")):
+        for variant, expected_prefix, expected_dir in variant_specs:
             var_obj = entry.get(variant)
             if var_obj is None:
                 continue
@@ -980,9 +1033,15 @@ def verify_restoration_manifest(
             if not rel.startswith(expected_prefix):
                 errors.append(f"Entry {rin_key}.{variant}.rel_path must start with '{expected_prefix}': got {rel!r}")
                 continue
-            target = (root / rel).resolve()
-            if not target.is_file() or root not in target.parents:
-                errors.append(f"Derivative file missing or escapes archive root for {rin_key}.{variant}: {rel}")
+            raw_target = root / rel
+            target = raw_target.resolve()
+            if (
+                raw_target.is_symlink()
+                or not target.is_file()
+                or root not in target.parents
+                or expected_dir not in target.parents
+            ):
+                errors.append(f"Derivative file missing or escapes {expected_prefix} for {rin_key}.{variant}: {rel}")
                 continue
             actual_sha, actual_size = file_sha256_and_size(target)
             if var_obj.get("bytes") != actual_size:
@@ -1060,10 +1119,16 @@ def export_gramps_xml(doc: GedcomDocument) -> str:
         name_node = indi.find_first("NAME")
         n_el = ET.SubElement(p_el, "name", type="Birth Name")
         if name_node:
-            given, surname = normalize_name(name_node.value)
-            raw_parts = name_node.value.split("/")
-            ET.SubElement(n_el, "first").text = raw_parts[0].strip() if raw_parts else given
-            s_text = raw_parts[1].strip() if len(raw_parts) > 1 else surname
+            raw_val = name_node.value.strip()
+            if "/" in raw_val:
+                raw_parts = raw_val.split("/")
+                first_text = raw_parts[0].strip()
+                s_text = raw_parts[1].strip() if len(raw_parts) > 1 else ""
+            else:
+                tokens = raw_val.split()
+                first_text = " ".join(tokens[:-1]) if len(tokens) > 1 else raw_val
+                s_text = tokens[-1] if len(tokens) > 1 else ""
+            ET.SubElement(n_el, "first").text = first_text
             if s_text:
                 ET.SubElement(n_el, "surname").text = s_text
         for tag in ("BIRT", "CHR", "DEAT", "BURI"):
@@ -1086,7 +1151,7 @@ def export_gramps_xml(doc: GedcomDocument) -> str:
         if wife:
             ET.SubElement(f_el, "mother", hlink=f"_{wife.value.strip('@')}")
         marr = fam.find_first("MARR")
-        if marr is not None:
+        if marr is not None and marr.value.strip().upper() != "N":
             eh = add_event(marr, "Marriage")
             ET.SubElement(f_el, "eventref", hlink=eh, role="Family")
         for chil in fam.find_all("CHIL"):
@@ -1104,7 +1169,7 @@ def export_gedcom7(doc: GedcomDocument) -> str:
     - SCHMA header declaration for custom extension tags.
     - EXID external identifiers (with TYPE URI) and MEDI media-type preservation.
     - Event-only NO assertions (converting invalid `NO CHIL` to `1 NCHI 0` per GEDCOM 7.0 spec).
-    - Explicit PEDI normalization (`adopted`, `foster`, `birth`, `sealing`) on FAMC links.
+    - Explicit PEDI normalization (`ADOPTED`, `FOSTER`, `BIRTH`, `SEALING`) on FAMC links.
     """
     ext_tags: set[str] = set()
 
@@ -1140,12 +1205,41 @@ def export_gedcom7(doc: GedcomDocument) -> str:
         "PDF": "application/pdf",
     }
 
+    _cal_map = {
+        "JULIAN": "JULIAN",
+        "HEBREW": "HEBREW",
+        "FRENCH R": "FRENCH_R",
+        "GREGORIAN": "",
+    }
+    _cal_prefix_re = re.compile(
+        r"^\s*@#D(JULIAN|GREGORIAN|HEBREW|FRENCH R)@\s+(ABT|CAL|EST|BEF|AFT|BET|FROM|TO|INT)\s+(.+)$",
+        flags=re.IGNORECASE,
+    )
+    _cal_inline_re = re.compile(r"@#D(JULIAN|GREGORIAN|HEBREW|FRENCH R)@\s*", flags=re.IGNORECASE)
+
+    def _convert_date_to_gedcom7(raw: str) -> str:
+        m = _cal_prefix_re.match(raw)
+        if m:
+            cal_kw = _cal_map[m.group(1).upper()]
+            mod = m.group(2).upper()
+            rest = _cal_inline_re.sub(
+                lambda mm: f"{_cal_map[mm.group(1).upper()]} " if _cal_map[mm.group(1).upper()] else "",
+                m.group(3).strip(),
+            )
+            prefix = f"{mod} {cal_kw} " if cal_kw else f"{mod} "
+            return f"{prefix}{rest}".strip()
+        return _cal_inline_re.sub(
+            lambda mm: f"{_cal_map[mm.group(1).upper()]} " if _cal_map[mm.group(1).upper()] else "", raw
+        ).strip()
+
     def emit(node: GedcomNode) -> None:
         if node.tag in {"HEAD", "TRLR", "CHAR", "CONC", "CONT"}:
             return
-        # GEDCOM 7.0 forbids `NO CHIL` (NO applies only to events); emit `1 NCHI 0` instead
+        # GEDCOM 7.0 forbids `NO CHIL` (NO applies only to events); emit `1 NCHI 0` preserving child SOUR/NOTE
         if node.tag == "NO" and node.value.strip().upper() == "CHIL":
             lines.append(f"{node.level} NCHI 0")
+            for child in node.children:
+                emit(child)
             return
         parts = [str(node.level)]
         if node.xref:
@@ -1155,8 +1249,7 @@ def export_gedcom7(doc: GedcomDocument) -> str:
         if node.tag == "PEDI" and val:
             val = _pedi_map.get(val.strip().upper(), val.strip().upper())
         elif node.tag == "DATE" and val:
-            val = re.sub(r"@#DJULIAN@\s*", "JULIAN ", val, flags=re.IGNORECASE)
-            val = re.sub(r"@#DGREGORIAN@\s*", "", val, flags=re.IGNORECASE).strip()
+            val = _convert_date_to_gedcom7(val)
         elif node.tag == "FORM" and val and "/" not in val:
             val = _mime_map.get(val.strip().upper(), val)
         elif node.tag == "RESN" and val:
@@ -1253,11 +1346,12 @@ def build_bundle(
                     if not isinstance(var_obj, dict) or not var_obj.get("rel_path"):
                         continue
                     var_rel = strip_dot_slash_prefix(str(var_obj["rel_path"]))
-                    cand = (archive_root / var_rel).resolve()
+                    raw_cand = archive_root / var_rel
+                    cand = raw_cand.resolve()
                     if (
-                        cand.is_file()
-                        and not cand.is_symlink()
-                        and media_dir.resolve() in cand.parents
+                        not raw_cand.is_symlink()
+                        and cand.is_file()
+                        and media_dir in cand.parents
                         and cand not in seen_paths
                         and cand != resolved_out
                     ):
@@ -1367,6 +1461,12 @@ def _jdn_to_julian(jdn: int) -> tuple[int, int, int]:
     return year, month, day
 
 
+def _julian_gregorian_offset(jy: int, jm: int) -> int:
+    """Return exact historical Gregorian-minus-Julian day offset for Julian year/month."""
+    c = (jy - (1 if jm < 3 else 0)) // 100
+    return c - c // 4 - 2
+
+
 def convert_calendar(iso_date: str, direction: str) -> dict[str, Any]:
     """Convert exact YYYY-MM-DD between Julian (Old Style) and Gregorian (New Style)."""
     parts = iso_date.strip().split("-")
@@ -1377,8 +1477,11 @@ def convert_calendar(iso_date: str, direction: str) -> dict[str, Any]:
         jdn = _julian_to_jdn(y, m, d)
         if _jdn_to_julian(jdn) != (y, m, d):
             raise ValueError(f"Invalid Julian calendar date: {iso_date}")
-        greg = _jdn_to_gregorian(jdn)
-        offset = _julian_to_jdn(greg.year, greg.month, greg.day) - jdn
+        try:
+            greg = _jdn_to_gregorian(jdn)
+        except (ValueError, OverflowError) as exc:
+            raise ValueError(f"Converted Gregorian date out of supported range for {iso_date}") from exc
+        offset = _julian_gregorian_offset(y, m)
         return {
             "input_calendar": "julian",
             "input_date": iso_date,
@@ -1387,10 +1490,13 @@ def convert_calendar(iso_date: str, direction: str) -> dict[str, Any]:
             "offset_days": offset,
         }
     if direction == "gregorian-to-julian":
-        greg = date(y, m, d)
+        try:
+            greg = date(y, m, d)
+        except (ValueError, OverflowError) as exc:
+            raise ValueError(f"Invalid Gregorian calendar date: {iso_date}") from exc
         jdn = greg.toordinal() + 1721425
         jy, jm, jd = _jdn_to_julian(jdn)
-        offset = _julian_to_jdn(y, m, d) - jdn
+        offset = _julian_gregorian_offset(jy, jm)
         return {
             "input_calendar": "gregorian",
             "input_date": iso_date,
@@ -1495,8 +1601,18 @@ def export_json(doc: GedcomDocument) -> str:
     return json.dumps({"people": people, "families": families, "sources": sources}, ensure_ascii=False, indent=2) + "\n"
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_csv_cell(val: str) -> str:
+    """Neutralize spreadsheet formula-injection triggers when exporting untrusted text to CSV."""
+    if val and val[0] in _CSV_FORMULA_PREFIXES:
+        return "'" + val
+    return val
+
+
 def export_csv(doc: GedcomDocument) -> str:
-    """Export individuals as flat UTF-8 CSV preserving fuzzy GEDCOM dates as strings."""
+    """Export individuals as flat UTF-8 CSV preserving fuzzy GEDCOM dates as formula-safe strings."""
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow(["id", "name", "sex", "birth_date", "birth_place", "death_date", "death_place", "famc", "fams"])
@@ -1511,35 +1627,43 @@ def export_csv(doc: GedcomDocument) -> str:
         d_plac = deat.find_first("PLAC") if deat else None
         writer.writerow(
             [
-                indi.xref or "",
-                name_node.value if name_node else "",
-                sex_node.value if sex_node else "",
-                b_date.value if b_date else "",
-                b_plac.value if b_plac else "",
-                d_date.value if d_date else "",
-                d_plac.value if d_plac else "",
-                ";".join(n.value for n in indi.find_all("FAMC")),
-                ";".join(n.value for n in indi.find_all("FAMS")),
+                _safe_csv_cell(indi.xref or ""),
+                _safe_csv_cell(name_node.value if name_node else ""),
+                _safe_csv_cell(sex_node.value if sex_node else ""),
+                _safe_csv_cell(b_date.value if b_date else ""),
+                _safe_csv_cell(b_plac.value if b_plac else ""),
+                _safe_csv_cell(d_date.value if d_date else ""),
+                _safe_csv_cell(d_plac.value if d_plac else ""),
+                _safe_csv_cell(";".join(n.value for n in indi.find_all("FAMC"))),
+                _safe_csv_cell(";".join(n.value for n in indi.find_all("FAMS"))),
             ]
         )
     return buf.getvalue()
 
 
+def _first_biological_famc(indi: GedcomNode) -> GedcomNode | None:
+    """Return the first biological FAMC link on `indi` (skipping ADOPTED/FOSTER/STEP/SEALING)."""
+    for famc in indi.find_all("FAMC"):
+        if is_biological_famc(famc):
+            return famc
+    return None
+
+
 def _collect_ahnentafel(doc: GedcomDocument, root_xref: str, max_generations: int = 12) -> list[tuple[int, GedcomNode]]:
     """Return sorted (ahnentafel_number, INDI) pairs ascending from root_xref (1=root, 2n=father, 2n+1=mother)."""
-    normalized = root_xref if root_xref.startswith("@") else f"@{root_xref}@"
+    normalized = normalize_xref(root_xref)
     root = doc.by_xref.get(normalized)
     if root is None or root.tag != "INDI":
         raise ValueError(f"Root individual {normalized} not found in GEDCOM.")
     result: list[tuple[int, GedcomNode]] = []
-    queue: list[tuple[int, int, GedcomNode]] = [(1, 1, root)]
+    queue: deque[tuple[int, int, GedcomNode]] = deque([(1, 1, root)])
     visited_at_num: set[int] = {1}
     while queue:
-        num, gen, indi = queue.pop(0)
+        num, gen, indi = queue.popleft()
         result.append((num, indi))
         if gen >= max_generations:
             continue
-        famc = indi.find_first("FAMC")
+        famc = _first_biological_famc(indi)
         if famc is None:
             continue
         fam = doc.by_xref.get(famc.value)
@@ -1701,7 +1825,11 @@ def main(argv: list[str] | None = None) -> int:
 
     p_upd = sub.add_parser("record-update", help="Append a dated milestone to updates_log.json")
     p_upd.add_argument("log_file", type=Path)
-    p_upd.add_argument("--kind", choices=["research", "family", "dna"], required=True)
+    p_upd.add_argument(
+        "--kind",
+        choices=["research", "family", "dna", "verification", "gap", "archival"],
+        required=True,
+    )
     p_upd.add_argument("--title", required=True)
     p_upd.add_argument("--summary", required=True)
     p_upd.add_argument("--people-id", action="append", default=[])
@@ -1884,9 +2012,6 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "bundle":
             doc = parse_gedcom(read_gedcom_text(args.gedcom))
-            if not args.include_living:
-                doc, n_redacted = redact_gedcom_document(doc, reference_year=args.reference_year)
-                log.info("Redacted %s living/restricted individuals in bundle", n_redacted)
             if args.out.resolve() == args.gedcom.resolve():
                 raise ValueError("Refusing to overwrite input GEDCOM with bundle output")
             result = build_bundle(
@@ -1898,6 +2023,7 @@ def main(argv: list[str] | None = None) -> int:
                 dry_run=args.dry_run,
                 force=args.force,
                 restorations_manifest=args.restorations,
+                reference_year=args.reference_year,
             )
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
             return 0
@@ -2029,6 +2155,8 @@ def main(argv: list[str] | None = None) -> int:
 
             data = json.loads(args.factoids_json.read_text(encoding="utf-8"))
             items = data.get("factoids", data) if isinstance(data, dict) else data
+            if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
+                raise ValueError("Factoids JSON must be a list of factoid objects (or {'factoids': [...]})")
             report = audit_factoids(items)
             sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             return 0 if report["valid"] else 1
@@ -2036,10 +2164,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "research-log":
             if args.list_entries:
                 entries = json.loads(args.log_file.read_text(encoding="utf-8")) if args.log_file.exists() else []
+                if not isinstance(entries, list):
+                    raise ValueError(f"Research log {args.log_file} must be a JSON array")
                 if args.status:
-                    entries = [e for e in entries if e.get("status") == args.status]
+                    entries = [e for e in entries if isinstance(e, dict) and e.get("status") == args.status]
                 if args.person_id:
-                    entries = [e for e in entries if e.get("person_id") == args.person_id]
+                    entries = [e for e in entries if isinstance(e, dict) and e.get("person_id") == args.person_id]
                 payload = {"count": len(entries), "entries": entries}
                 sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
                 return 0
@@ -2064,7 +2194,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
             return 0
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, json.JSONDecodeError) as exc:
         log.error("GEDCOM tool failed: %s", exc)
         return 2
     return 0

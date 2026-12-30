@@ -20,7 +20,16 @@ import heapq
 import re
 from collections import Counter
 from datetime import date
+from pathlib import Path
 from typing import Any
+
+if __package__:
+    from . import julian_to_gregorian_date
+else:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts import julian_to_gregorian_date
 
 _MONTH_MAP = {
     "JAN": 1,
@@ -36,8 +45,16 @@ _MONTH_MAP = {
     "NOV": 11,
     "DEC": 12,
 }
-_EXACT_DATE_RE = re.compile(r"^\s*(?:@#D[A-Z]+@\s+)?(\d{1,2})\s+([A-Z]{3})\s+(\d{3,4})\s*$")
+_EXACT_DATE_RE = re.compile(r"^\s*(?:@#D([A-Z]+)@\s+)?(\d{1,2})\s+([A-Z]{3})\s+(\d{3,4})\s*$")
 NON_BIO_PEDI = frozenset({"ADOPTED", "ADOP", "FOSTER", "FOST", "SEALING", "STEP"})
+
+
+def is_biological_famc(famc: Any) -> bool:
+    """Return True unless a GEDCOM `FAMC` node declares a non-biological `PEDI`."""
+    pedi_node = famc.find_first("PEDI")
+    pedi = pedi_node.value.strip().upper() if pedi_node and pedi_node.value else "BIRTH"
+    return pedi not in NON_BIO_PEDI
+
 
 # Regional statutory surname-stabilization cutoffs (year, label, place keywords)
 SURNAME_CUTOFFS: tuple[tuple[int, str, tuple[str, ...]], ...] = (
@@ -122,15 +139,19 @@ _EAST_HAJNAL_KEYWORDS = (
 
 
 def parse_exact_gedcom_date(raw: str | None) -> date | None:
-    """Parse an exact (non-approximate) GEDCOM DD MON YYYY date into datetime.date."""
+    """Parse an exact (non-approximate) GEDCOM DD MON YYYY date into Gregorian datetime.date."""
     if not raw:
         return None
     m = _EXACT_DATE_RE.match(raw.strip().upper())
     if not m:
         return None
-    day, mon_s, yr = int(m.group(1)), m.group(2), int(m.group(3))
+    cal, day, mon_s, yr = m.group(1) or "GREGORIAN", int(m.group(2)), m.group(3), int(m.group(4))
     mon = _MONTH_MAP.get(mon_s)
     if mon is None or yr < 1:
+        return None
+    if cal == "JULIAN":
+        return julian_to_gregorian_date(yr, mon, day)
+    if cal != "GREGORIAN":
         return None
     try:
         return date(yr, mon, day)
@@ -160,7 +181,7 @@ def compute_age_heaping_metrics(ages_or_years: list[int], *, is_ages: bool = Tru
     myers: float | None = None
     if len(myers_sample) >= 20:
         if is_ages:
-            # Standard Myers blended population over 10-79: weights 1..9 for 10..19, 10 for 20..69, 9..1 for 70..79
+            # Standard Myers blended population over 10-79: weights 1..10 for 10..19, 10 for 20..69, 9..0 for 70..79
             blended = [0.0] * 10
             for v in myers_sample:
                 d = v % 10
@@ -236,12 +257,7 @@ def audit_demography_and_biobounds(
     # 1. Check >2 biological parents (multiple biological FAMCs)
     for indi in individuals:
         xref = indi.xref or "<indi>"
-        bio_famcs = []
-        for famc in indi.find_all("FAMC"):
-            pedi_node = famc.find_first("PEDI")
-            pedi = pedi_node.value.strip().upper() if pedi_node and pedi_node.value else "BIRTH"
-            if pedi not in NON_BIO_PEDI:
-                bio_famcs.append(famc.value)
+        bio_famcs = [famc.value for famc in indi.find_all("FAMC") if is_biological_famc(famc)]
         if len(set(bio_famcs)) > 1:
             crisp_errors.append(
                 f"{xref}: multiple biological FAMC families ({', '.join(sorted(set(bio_famcs)))}); "
@@ -314,28 +330,30 @@ def audit_demography_and_biobounds(
         hd_date_node = hd_ev.find_first("DATE") if hd_ev is not None else None
         hd_date = parse_exact_gedcom_date(hd_date_node.value if hd_date_node is not None else None)
 
-        # Hajnal-zone marriage age check
+        # Hajnal-zone marriage age check (use conservative upper/lower bounds for uncertain dates)
         m_min, m_max = event_year_bounds_fn(fam, "MARR")
         if m_min is not None and m_min < 1920 and wife is not None:
             fam_places = _place_text(fam) + " " + _place_text(wife)
             east_hajnal = any(kw in fam_places for kw in _EAST_HAJNAL_KEYWORDS)
-            if wb_max is not None and 12 <= m_min - wb_max < 15:
+            if wb_min is not None and m_max is not None and 12 <= m_max - wb_min < 15:
                 fuzzy_warnings.append(
-                    f"{fxref}: WIFE {wife.xref} married young (age {m_min - wb_max}, {wb_max}->{m_min})"
+                    f"{fxref}: WIFE {wife.xref} married young (age {m_max - wb_min}, {wb_min}->{m_max})"
                 )
-            elif wb_min is not None and m_max is not None and m_max - wb_min > (35 if east_hajnal else 45):
+            elif wb_max is not None and m_min - wb_max > (35 if east_hajnal else 45):
                 zone = "East-of-Hajnal" if east_hajnal else "West-of-Hajnal"
                 fuzzy_warnings.append(
                     f"{fxref}: WIFE {wife.xref} late marriage for {zone} pre-1920 cohort "
-                    f"(age {m_max - wb_min}); check for second marriage or missing generation"
+                    f"(age {m_min - wb_max}); check for second marriage or missing generation"
                 )
 
         # Collect children with exact dates and years for IBI & homonymous sibling checks
-        child_records: list[tuple[date | None, int | None, int | None, str, str]] = []
+        # Exclude non-biological (ADOPTED/FOSTER/STEP/SEALING) children from biological IBI/posthumous checks
+        child_records: list[tuple[date | None, int | None, int | None, str, str, bool]] = []
         for cref in fam.find_all("CHIL"):
             child = doc.by_xref.get(cref.value)
             if child is None or not child.xref:
                 continue
+            is_bio_child = all(is_biological_famc(cfamc) for cfamc in child.find_all("FAMC") if cfamc.value == fxref)
             b_ev = child.find_first("BIRT")
             b_date_node = b_ev.find_first("DATE") if b_ev else None
             exact_d = parse_exact_gedcom_date(b_date_node.value if b_date_node else None)
@@ -344,10 +362,10 @@ def audit_demography_and_biobounds(
             name_node = child.find_first("NAME")
             given_parts = normalize_name_fn(name_node.value)[0].split() if name_node and name_node.value else []
             given = given_parts[0] if given_parts else ""
-            child_records.append((exact_d, by, dy, child.xref, given))
+            child_records.append((exact_d, by, dy, child.xref, given, is_bio_child))
 
-            # Eijkemans (2014) maternal age fuzzy tail (13-14 or 49-55)
-            if wife is not None and by is not None:
+            # Eijkemans (2014) maternal age fuzzy tail (13-14 or 49-55) — biological children only
+            if is_bio_child and wife is not None and by is not None:
                 if wb_min is not None and 13 <= by - wb_min < 15:
                     fuzzy_warnings.append(
                         f"{fxref}: mother {wife.xref} age {by - wb_min} (<15) at child {child.xref} birth"
@@ -358,16 +376,22 @@ def audit_demography_and_biobounds(
                         f"at child {child.xref} birth; verify not grandmother/second wife"
                     )
 
-            # Exact posthumous father check (>290 days)
-            if husb is not None and exact_d is not None and hd_date is not None and (exact_d - hd_date).days > 290:
+            # Exact posthumous father check (>290 days) — biological children only
+            if (
+                is_bio_child
+                and husb is not None
+                and exact_d is not None
+                and hd_date is not None
+                and (exact_d - hd_date).days > 290
+            ):
                 crisp_errors.append(
                     f"{fxref}: child {child.xref} born {(exact_d - hd_date).days} days (>290) "
                     f"after father {husb.xref} death ({hd_date.isoformat()})"
                 )
 
-        # Inter-Birth Interval (IBI) check on exact dates
+        # Inter-Birth Interval (IBI) check on exact dates (biological children only)
         dated_children = sorted(
-            [(d, x) for d, _, _, x, _ in child_records if d is not None],
+            [(d, x) for d, _, _, x, _, is_bio in child_records if d is not None and is_bio],
             key=lambda item: item[0],
         )
         for (d1, x1), (d2, x2) in zip(dated_children, dated_children[1:], strict=False):
@@ -389,7 +413,7 @@ def audit_demography_and_biobounds(
 
         # Homonymous sibling reuse without intervening death
         by_given: dict[str, list[tuple[int, int | None, str]]] = {}
-        for _, by, dy, cxref, given in child_records:
+        for _, by, dy, cxref, given, _ in child_records:
             if given and len(given) >= 2 and by is not None:
                 by_given.setdefault(given, []).append((by, dy, cxref))
         for given, entries in by_given.items():

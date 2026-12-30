@@ -24,30 +24,36 @@ import argparse
 import io
 import json
 import logging
-import os
 import re
 import sys
-import tempfile
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections import deque
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import __version__, configure_utf8_stdio
+    from . import __version__, atomic_write_bytes, configure_utf8_stdio, julian_to_gregorian_date
+    from ._http import HttpFetchError, build_safe_opener, http_get_bytes, make_host_allowlist_validator
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from scripts import __version__, configure_utf8_stdio
+    from scripts import __version__, atomic_write_bytes, configure_utf8_stdio, julian_to_gregorian_date
+    from scripts._http import HttpFetchError, build_safe_opener, http_get_bytes, make_host_allowlist_validator
 
 log = logging.getLogger(__name__)
 
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 DEFAULT_USER_AGENT = f"GenealogyResearchSkill/{__version__} (https://github.com/wiltodelta/genealogy-research-skill)"
+MAX_WIKIMEDIA_JSON_BYTES = 20 * 1024 * 1024
+MAX_PORTRAIT_BYTES = 25 * 1024 * 1024
+_WIKIMEDIA_URL_VALIDATOR = make_host_allowlist_validator(
+    exact_hosts=frozenset({"www.wikidata.org", "commons.wikimedia.org", "upload.wikimedia.org"}),
+    suffix_hosts=("wikipedia.org",),
+    require_https=True,
+)
+_SAFE_FILENAME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 DEFAULT_MAX_PEOPLE = 20000
 DEFAULT_BATCH_SIZE = 25
@@ -153,17 +159,8 @@ def clean_text(text: str) -> str:
 
 
 def atomic_write_text(path: Path, content: str) -> None:
-    """Write UTF-8 text atomically via a sibling temp file + os.replace."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        os.replace(tmp_path, path)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
+    """Write UTF-8 text atomically via shared `atomic_write_bytes`."""
+    atomic_write_bytes(path, content.encode("utf-8"))
 
 
 def load_frontier_state(state_path: Path) -> dict[str, Any]:
@@ -233,7 +230,7 @@ def extract_person_summary(rec: list[str]) -> dict[str, Any]:
     cur_tag = ""
     has_obje = False
     for line in rec:
-        if not qid and ("Wikidata" in line or "wikidata.org/wiki/" in line):
+        if not qid and "wikidata" in line.casefold():
             qm = QID_RE.search(line)
             if qm:
                 qid = qm.group(1)
@@ -304,7 +301,7 @@ def _set_event_subtag(rec: list[str], tag: str, subtag: str, value: str, *, inse
     return True
 
 
-def parse_wd_time(claim: dict[str, Any]) -> tuple[str | None, int | None]:
+def parse_wd_time(claim: dict[str, Any], *, max_year: int | None = None) -> tuple[str | None, int | None]:
     """Parse a Wikidata time claim into (GEDCOM date string, year). Converts Julian >= 1582-10-05 to Gregorian."""
     val = claim.get("mainsnak", {}).get("datavalue", {}).get("value", {})
     t_str = val.get("time", "")
@@ -314,19 +311,19 @@ def parse_wd_time(claim: dict[str, Any]) -> tuple[str | None, int | None]:
     if not m:
         return (None, None)
     y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    if y < 1000 or y > 2026:
+    upper_year = max_year if max_year is not None else date.today().year
+    if y < 1000 or y > upper_year:
         return (None, None)
     if prec >= 11 and mo >= 1 and d >= 1:
+        if cal.endswith("Q1985786") and (y, mo, d) >= (1582, 10, 5):
+            dt = julian_to_gregorian_date(y, mo, d)
+            if dt is None:
+                return (str(y), y)
+            return (f"{dt.day} {NUM_TO_MON[dt.month]} {dt.year}", dt.year)
         try:
             dt = date(y, mo, d)
         except ValueError:
             return (str(y), y)
-        if cal.endswith("Q1985786") and dt >= date(1582, 10, 5):
-            # Proleptic Julian -> Gregorian offset
-            offset = (y // 100) - (y // 400) - 2
-            if mo <= 2 and y % 100 == 0 and y % 400 != 0:
-                offset -= 1
-            dt = dt + timedelta(days=offset)
         return (f"{dt.day} {NUM_TO_MON[dt.month]} {dt.year}", dt.year)
     if prec == 10 and 1 <= mo <= 12:
         return (f"{NUM_TO_MON[mo]} {y}", y)
@@ -531,28 +528,41 @@ class WikidataClient:
     def __init__(self, user_agent: str = DEFAULT_USER_AGENT, languages: str = "en|ru|de|fr|pl") -> None:
         self.user_agent = user_agent
         self.languages = languages
+        self._opener, self._pinned_ips = build_safe_opener(
+            validator=_WIKIMEDIA_URL_VALIDATOR,
+            disable_proxies=True,
+        )
 
     def close(self) -> None:
         return None
 
-    def _get_bytes(self, url: str, params: dict[str, str] | None = None) -> bytes | None:
+    def _get_bytes(
+        self,
+        url: str,
+        params: dict[str, str] | None = None,
+        *,
+        max_bytes: int = MAX_WIKIMEDIA_JSON_BYTES,
+        label: str = "Wikimedia response",
+    ) -> bytes | None:
         full_url = f"{url}?{urllib.parse.urlencode(params)}" if params else url
-        req = urllib.request.Request(full_url, headers={"User-Agent": self.user_agent})
-        for attempt in range(3):
-            try:
-                with urllib.request.urlopen(req, timeout=25) as resp:
-                    if resp.status == 200:
-                        return resp.read()
-            except urllib.error.HTTPError as exc:
-                if exc.code in (400, 404):
-                    return None
-                if exc.code in (429, 500, 502, 503, 504):
-                    time.sleep(1.5 * (attempt + 1))
-                    continue
-                return None
-            except Exception:
-                time.sleep(1.0 * (attempt + 1))
-        return None
+        try:
+            body, status, _ctype = http_get_bytes(
+                full_url,
+                headers={"User-Agent": self.user_agent},
+                timeout=25.0,
+                max_bytes=max_bytes,
+                label=label,
+                retries=3,
+                backoff_base=1.5,
+                validator=_WIKIMEDIA_URL_VALIDATOR,
+                disable_proxies=True,
+                opener=self._opener,
+                pinned_ips=self._pinned_ips,
+            )
+            return body if status == 200 else None
+        except (HttpFetchError, ValueError) as exc:
+            log.warning("Wikimedia fetch failed for %s: %s", full_url, exc)
+            return None
 
     def _get_json(self, url: str, params: dict[str, str] | None = None) -> dict[str, Any]:
         raw = self._get_bytes(url, params=params)
@@ -628,7 +638,9 @@ class WikidataClient:
         return out
 
     def fetch_wiki_summary(self, lang: str, title: str) -> str:
-        url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title.replace(' ', '_'))}"
+        safe_lang = re.sub(r"[^a-z0-9-]", "", lang.lower()) or "en"
+        encoded_title = urllib.parse.quote(title.replace(" ", "_"), safe="")
+        url = f"https://{safe_lang}.wikipedia.org/api/rest_v1/page/summary/{encoded_title}"
         data = self._get_json(url)
         extract = clean_text(str(data.get("extract", "")))
         return extract[:600] if len(extract) >= 30 else ""
@@ -639,7 +651,7 @@ class WikidataClient:
                 continue
             parsed = urllib.parse.urlparse(candidate)
             clean_url = urllib.parse.urlunparse(parsed._replace(query=""))
-            raw = self._get_bytes(clean_url)
+            raw = self._get_bytes(clean_url, max_bytes=MAX_PORTRAIT_BYTES, label="Wikimedia portrait")
             if raw:
                 return raw
         return None
@@ -711,19 +723,24 @@ def _link_family_relation(
         return next_fam_num
 
     if rel == "spouse":
-        husb, wife = (seed_pid, target_pid) if seed_sum["sex"] == "M" else (target_pid, seed_pid)
+        if seed_sum["sex"] == "M" or (seed_sum["sex"] != "F" and sex == "F"):
+            husb, wife = (seed_pid, target_pid)
+        else:
+            husb, wife = (target_pid, seed_pid)
         fid, next_fam_num = _find_or_create_family(husb, wife, new_fam_recs, by_id, fam_index, next_fam_num)
         if fid not in seed_sum["fams"]:
             seed_sum["fams"].append(fid)
         return next_fam_num
 
     if rel == "child":
-        if seed_sum["fams"]:
+        # Only reuse an existing FAMS when there is a single unambiguous family; otherwise create a single-parent FAM
+        if len(seed_sum["fams"]) == 1:
             fid = seed_sum["fams"][0]
         else:
             husb, wife = (seed_pid, None) if seed_sum["sex"] == "M" else (None, seed_pid)
             fid, next_fam_num = _find_or_create_family(husb, wife, new_fam_recs, by_id, fam_index, next_fam_num)
-            seed_sum["fams"].append(fid)
+            if fid not in seed_sum["fams"]:
+                seed_sum["fams"].append(fid)
         _link_child(target_pid, fid, by_id)
     return next_fam_num
 
@@ -884,6 +901,7 @@ def _download_portraits(
     added = 0
     if not dry_run:
         media_dir.mkdir(parents=True, exist_ok=True)
+    resolved_media = media_dir.resolve()
     for pid, nqid, label, fname in portrait_candidates:
         if added >= max_portraits:
             break
@@ -900,8 +918,15 @@ def _download_portraits(
         if not norm:
             continue
         data_bytes, _w, _h = norm
+        if not _SAFE_FILENAME_ID_RE.fullmatch(pid) or not QID_RE.fullmatch(nqid):
+            log.warning("Skipping portrait write for unsafe IDs pid=%r qid=%r", pid, nqid)
+            continue
         out_name = f"{pid}_frontier_{nqid.lower()}_portrait.jpg"
-        (media_dir / out_name).write_bytes(data_bytes)
+        dest_path = (resolved_media / out_name).resolve()
+        if dest_path.parent != resolved_media:
+            log.warning("Refusing portrait path escaping media_dir: %s", out_name)
+            continue
+        atomic_write_bytes(dest_path, data_bytes)
         title = clean_text(f"{label} (portrait, Wikimedia Commons, {info['license']}, Wikidata {nqid})")
         by_id[pid].extend(["1 OBJE", "2 FORM jpg", f"2 TITL {title}", f"2 FILE {out_name}"])
         added += 1
@@ -920,10 +945,12 @@ def run_frontier_cycle(
     max_portraits: int = DEFAULT_MAX_PORTRAITS_PER_RUN,
     dry_run: bool = True,
     client: WikidataClient | None = None,
+    reference_year: int | None = None,
 ) -> dict[str, Any]:
     """Execute one bounded 4-tier prioritized frontier cycle on any GEDCOM 5.5.1 file."""
     resolved_state = state_path or gedcom_path.with_name("frontier_state.json")
-    records = split_gedcom_records(gedcom_path.read_text(encoding="utf-8"))
+    ref_yr = reference_year if reference_year is not None else date.today().year
+    records = split_gedcom_records(gedcom_path.read_text(encoding="utf-8-sig"))
     state = load_frontier_state(resolved_state)
     state["max_people"] = max_people
 
@@ -1033,12 +1060,12 @@ def run_frontier_cycle(
                         continue
                     b_claims = ent.get("claims", {}).get("P569", [])
                     d_claims = ent.get("claims", {}).get("P570", [])
-                    b_str, b_yr = parse_wd_time(b_claims[0]) if b_claims else (None, None)
-                    d_str, _ = parse_wd_time(d_claims[0]) if d_claims else (None, None)
+                    b_str, b_yr = parse_wd_time(b_claims[0], max_year=ref_yr) if b_claims else (None, None)
+                    d_str, _ = parse_wd_time(d_claims[0], max_year=ref_yr) if d_claims else (None, None)
                     if b_yr is None and d_str is None:
                         continue
                     # Skip living Wikidata individuals (no death date and born within 105 years)
-                    if d_str is None and (b_yr is None or b_yr > date.today().year - 105):
+                    if d_str is None and (b_yr is None or b_yr > ref_yr - 105):
                         continue
                     if rel in ("father", "mother") and not is_age_plausible(b_yr, seed_sum["birth_year"]):
                         continue
@@ -1185,7 +1212,7 @@ def _parse_roots(raw: str) -> set[str]:
 
 def cmd_status(gedcom_path: Path, state_path: Path | None, root_ids: set[str]) -> dict[str, Any]:
     resolved_state = state_path or gedcom_path.with_name("frontier_state.json")
-    records = split_gedcom_records(gedcom_path.read_text(encoding="utf-8"))
+    records = split_gedcom_records(gedcom_path.read_text(encoding="utf-8-sig"))
     _, qid_to_pid, summaries, _, _, fam_parents, fam_members, _, _ = _index_gedcom(records)
     state = load_frontier_state(resolved_state)
     direct_depth, _ = compute_graph_priorities(summaries, fam_parents, fam_members, root_ids)
@@ -1234,23 +1261,27 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     roots = _parse_roots(args.roots)
-    if args.command == "status":
-        summary = cmd_status(args.gedcom, args.state, roots)
-        log.info("%s", json.dumps(summary, ensure_ascii=False, indent=2))
+    try:
+        if args.command == "status":
+            summary = cmd_status(args.gedcom, args.state, roots)
+            sys.stdout.write(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
+            return 0
+        stats = run_frontier_cycle(
+            args.gedcom,
+            state_path=args.state,
+            root_ids=roots,
+            media_dir=args.media_dir,
+            batch_size=args.batch,
+            max_new=args.max_new,
+            max_people=args.max_people,
+            max_portraits=args.max_portraits,
+            dry_run=not args.apply,
+        )
+        sys.stdout.write(json.dumps(stats, ensure_ascii=False, indent=2) + "\n")
         return 0
-    stats = run_frontier_cycle(
-        args.gedcom,
-        state_path=args.state,
-        root_ids=roots,
-        media_dir=args.media_dir,
-        batch_size=args.batch,
-        max_new=args.max_new,
-        max_people=args.max_people,
-        max_portraits=args.max_portraits,
-        dry_run=not args.apply,
-    )
-    log.info("%s", json.dumps(stats, ensure_ascii=False, indent=2))
-    return 0
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        log.error("frontier_crawler failed: %s", exc)
+        return 2
 
 
 if __name__ == "__main__":

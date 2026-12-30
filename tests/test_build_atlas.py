@@ -259,7 +259,7 @@ def test_atlas_c2pa_provenance_badge_and_raw_snp_leakage_gate() -> None:
 
     ged = (
         "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
-        "0 @I1@ INDI\n1 NAME Ivan /Kutilin/\n1 BIRT\n2 DATE ABT 1850\n1 DEAT\n2 DATE 1910\n"
+        "0 @I1@ INDI\n1 NAME Ivan /Vetrov/\n1 BIRT\n2 DATE ABT 1850\n1 DEAT\n2 DATE 1910\n"
         "0 TRLR\n"
     )
     data = build_atlas_data(parse_gedcom(ged), edition="public", reference_year=2026)
@@ -316,3 +316,45 @@ def test_atlas_slices_offline_natural_earth_polygons_for_geocoded_places() -> No
     assert "2+ sources cited" in html_out
     assert "Deterministic tonal cleanup" in html_out
     assert " \u2192 " in html_out
+
+
+def test_atlas_edition_allowlist_json_escape_isolation_notes_and_ru_lang(tmp_path: Path) -> None:
+    from scripts.build_atlas import build_atlas_data, main, render_atlas_html, verify_atlas_isolation
+    from scripts.gedcom_tool import parse_gedcom
+
+    ged = (
+        "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n"
+        "0 @O1@ OBJE\n1 FILE photos/shared_group.jpg\n1 TITL Group\n"
+        "0 @I1@ INDI\n1 NAME Petr /Vetrov/\n1 BIRT\n2 DATE 1880\n2 PLAC Sosnovka\n1 DEAT\n2 DATE 1940\n"
+        "1 NOTE Archival dossier note for deceased Petr\n1 OBJE @O1@\n"
+        "1 EVEN\n2 TYPE Military note mentioning Marina & Co\n2 DATE 1915\n"
+        "0 @I2@ INDI\n1 NAME Marina & Co /Vetrov/\n1 BIRT\n2 DATE 1990\n1 RESN privacy\n1 OBJE @O1@\n"
+        "0 TRLR\n"
+    )
+    ged_path = tmp_path / "tree.ged"
+    ged_path.write_text(ged, encoding="utf-8")
+
+    # Non-private edition ('demo') with --include-living must be refused
+    assert main([str(ged_path), "--out", str(tmp_path / "bad.html"), "--edition", "demo", "--include-living"]) == 2
+
+    # verify_atlas_isolation catches JSON-escaped tokens (& -> \u0026) inside #atlas-data
+    unredacted = build_atlas_data(parse_gedcom(ged), redact_living=False, edition="private")
+    unredacted_html = render_atlas_html(unredacted)
+    assert "Marina & Co" in verify_atlas_isolation(unredacted_html, ["Marina & Co"])
+
+    # Normalized path blocks shared living photo and redacts timeline ev_type; deceased notes & ru UI wired
+    redacted = build_atlas_data(
+        parse_gedcom(ged),
+        redact_living=True,
+        include_deceased_notes=True,
+        lang="ru",
+        places_coords={"Sosnovka": {"lat": float("nan"), "lon": True}},
+        reference_year=2026,
+    )
+    petr = next(p for p in redacted["people"] if p["id"] == "@I1@")
+    assert petr["media"] == []  # shared photo with living @I2@ blocked across normalized path
+    assert petr["notes"] == ["Archival dossier note for deceased Petr"]
+    assert redacted["timeline"] and "Marina & Co" not in redacted["timeline"][0]["category"]
+    assert redacted["map_bounds"] is None  # NaN/bool coords rejected
+    html_ru = render_atlas_html(redacted)
+    assert "Древо" in html_ru and 'data-tab="directory">Справочник<' in html_ru and "notesHeading" in html_ru

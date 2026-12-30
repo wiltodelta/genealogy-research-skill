@@ -14,7 +14,7 @@ Family members hold irreplaceable knowledge: maiden surnames, migration stories,
 When a relative sends a correction, voice note, chat message, or photo scan:
 - Preserve the **raw original** (photo file, reverse-side scan, exact wording, sender, and date received) without overwriting prior files.
 - Separate **firsthand testimony** ("I attended my grandmother's funeral in 1978") from **secondhand family lore** ("my uncle heard they came from another province").
-- Record each submission as an intake item linked to the relevant `@I...@` or `@F...@` IDs via `scripts/inbox_tool.py --inbox-dir <inbox_dir> submit --contributor "..." --person-id "@I1@" --field "..." --value "..." --basis family-testimony` (note `--inbox-dir` precedes the subcommand; stores pending items under `<inbox_dir>/pending/` and supports `--dry-run`).
+- Record each submission as an intake item linked to the relevant `@I...@` or `@F...@` IDs via `scripts/inbox_tool.py submit --inbox-dir <inbox_dir> --contributor "..." --person-id "@I1@" --field "..." --value "..." --basis family-testimony` (`--inbox-dir` may be placed before or after the subcommand; stores pending items under `<inbox_dir>/pending/` and supports `--dry-run`).
 
 ### Stage 2: Archival and DNA verification
 Never overwrite a primary-source fact with an unverified correction, and never dismiss a relative's correction without checking why it differs:

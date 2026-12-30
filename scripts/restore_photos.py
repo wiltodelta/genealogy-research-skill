@@ -26,8 +26,11 @@ import io
 import json
 import logging
 import math
+import os
 import re
 import sys
+import time
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +44,7 @@ if __package__:
     )
     from . import load_media_manifest_entries as load_media_manifest
     from . import normalize_archive_rel_path as normalize_photo_rel_path
+    from ._http import RETRYABLE_STATUS_CODES
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scripts import RESTORATION_BLOCKED_CATEGORIES as BLOCKED_CATEGORIES
@@ -51,6 +55,7 @@ else:
     )
     from scripts import load_media_manifest_entries as load_media_manifest
     from scripts import normalize_archive_rel_path as normalize_photo_rel_path
+    from scripts._http import RETRYABLE_STATUS_CODES
 
 log = logging.getLogger(__name__)
 
@@ -417,6 +422,23 @@ def _baseline_restore_image(image_path: Path, descreen: bool) -> tuple[Any, list
     return Image.fromarray(neutral_rgb, mode="RGB"), steps
 
 
+def _output_stem_for_item(rel_path: str, rin: str, stem_counts: Counter[str]) -> str:
+    stem = Path(rel_path).stem
+    if stem_counts.get(stem, 0) > 1:
+        safe_rin = re.sub(r"[^A-Za-z0-9_-]+", "_", rin).strip("_") or "item"
+        return f"{stem}_{safe_rin}"
+    return stem
+
+
+def _count_manifest_photo_stems(media_manifest_path: Path) -> Counter[str]:
+    """Count photo filename stems across the full unfiltered manifest so single-RIN and batch runs agree."""
+    return Counter(
+        Path(entry["rel_path"]).stem
+        for entry in load_media_manifest(media_manifest_path)
+        if _is_photo_under_media_photos(entry["rel_path"])
+    )
+
+
 def _select_targets(
     inventory: dict[str, Any],
     rins: list[str] | None,
@@ -458,6 +480,7 @@ def run_baseline(
 
     inventory = build_inventory(archive_root, media_manifest_path, rins=rins)
     targets, skipped = _select_targets(inventory, rins)
+    stem_counts = _count_manifest_photo_stems(media_manifest_path)
     processed: list[dict[str, Any]] = []
 
     for item in targets:
@@ -471,8 +494,9 @@ def run_baseline(
             planned_steps.append("fft_halftone_descreen")
         planned_steps.extend(["nlm_denoise", "clahe", "unsharp_mask"])
 
-        out_path = out_dir / f"{src_path.stem}.{ext}"
-        sidecar_path = out_dir / f"{src_path.stem}.{ext}.json"
+        out_stem = _output_stem_for_item(item["rel_path"], item["rin"], stem_counts)
+        out_path = out_dir / f"{out_stem}.{ext}"
+        sidecar_path = out_dir / f"{out_stem}.{ext}.json"
 
         record: dict[str, Any] = {
             "rin": item["rin"],
@@ -528,22 +552,41 @@ def _create_genai_client() -> Any:
         raise RuntimeError(
             "Gemini restoration requires `google-genai` (install with `uv sync --extra restoration`)"
         ) from exc
-    return genai.Client()
+    try:
+        genai_types: Any = importlib.import_module("google.genai.types")
+        http_opts = genai_types.HttpOptions(timeout=120_000)
+        return genai.Client(http_options=http_opts)
+    except Exception:
+        return genai.Client()
 
 
 def _extract_image_bytes_from_response(response: Any) -> bytes:
     """Extract inline image bytes from a google-genai generate_content response."""
     all_parts: list[Any] = []
+    finish_reasons: list[str] = []
     for cand in getattr(response, "candidates", None) or []:
+        fr = getattr(cand, "finish_reason", None)
+        if fr is not None:
+            finish_reasons.append(str(fr))
         content = getattr(cand, "content", None)
         all_parts.extend(getattr(content, "parts", None) or [])
     all_parts.extend(getattr(response, "parts", None) or [])
+    text_snippets: list[str] = []
     for part in all_parts:
         inline_data = getattr(part, "inline_data", None)
         data = getattr(inline_data, "data", None) if inline_data is not None else None
         if isinstance(data, bytes) and data:
             return data
-    raise RuntimeError("Gemini response did not contain any inline image data")
+        txt = getattr(part, "text", None)
+        if isinstance(txt, str) and txt.strip():
+            text_snippets.append(txt.strip()[:200])
+    detail_bits: list[str] = []
+    if finish_reasons:
+        detail_bits.append(f"finish_reasons={finish_reasons}")
+    if text_snippets:
+        detail_bits.append(f"text={text_snippets[0]!r}")
+    detail = f" ({'; '.join(detail_bits)})" if detail_bits else ""
+    raise RuntimeError(f"Gemini response did not contain any inline image data{detail}")
 
 
 def _encode_pil_image(
@@ -587,8 +630,16 @@ def _encode_image_bytes(raw_bytes: bytes, ext: str) -> tuple[bytes, int, int]:
         return encoded["data"], encoded["width"], encoded["height"]
 
 
-def _invoke_gemini_edit(client: Any, model: str, image_bytes: bytes, mime_type: str, prompt: str) -> bytes:
-    """Send an image-editing request through a shared genai.Client and return raw output image bytes."""
+def _invoke_gemini_edit(
+    client: Any,
+    model: str,
+    image_bytes: bytes,
+    mime_type: str,
+    prompt: str,
+    *,
+    retries: int = 3,
+) -> bytes:
+    """Send an image-editing request through a shared genai.Client with transient retry/backoff."""
     log.info(
         "Calling Gemini image edit: model=%s mime=%s input_bytes=%s prompt_chars=%s",
         model,
@@ -596,21 +647,42 @@ def _invoke_gemini_edit(client: Any, model: str, image_bytes: bytes, mime_type: 
         len(image_bytes),
         len(prompt),
     )
+    attempts = max(1, retries)
     try:
         genai_types: Any = importlib.import_module("google.genai.types")
-
         image_part: Any = genai_types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-        config: Any = genai_types.GenerateContentConfig(response_modalities=["IMAGE"])
-        response = client.models.generate_content(model=model, contents=[prompt, image_part], config=config)
+        req_contents: list[Any] = [prompt, image_part]
+        req_config: Any = genai_types.GenerateContentConfig(response_modalities=["IMAGE"])
     except ImportError:
-        # Fallback payload shape for mocked clients when google-genai is not installed
-        response = client.models.generate_content(
-            model=model,
-            contents=[prompt, {"mime_type": mime_type, "data": image_bytes}],
-        )
-    out_bytes = _extract_image_bytes_from_response(response)
-    log.info("Received Gemini image edit response: model=%s output_bytes=%s", model, len(out_bytes))
-    return out_bytes
+        req_contents = [prompt, {"mime_type": mime_type, "data": image_bytes}]
+        req_config = None
+
+    for attempt in range(attempts):
+        try:
+            if req_config is not None:
+                response = client.models.generate_content(model=model, contents=req_contents, config=req_config)
+            else:
+                response = client.models.generate_content(model=model, contents=req_contents)
+            out_bytes = _extract_image_bytes_from_response(response)
+            log.info("Received Gemini image edit response: model=%s output_bytes=%s", model, len(out_bytes))
+            return out_bytes
+        except Exception as exc:
+            code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            is_retryable = code in RETRYABLE_STATUS_CODES
+            log.warning(
+                "Gemini image edit failed (attempt %s/%s, code=%s): %s",
+                attempt + 1,
+                attempts,
+                code,
+                exc,
+            )
+            if is_retryable and attempt + 1 < attempts:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            if isinstance(exc, (RuntimeError, ValueError, OSError)):
+                raise
+            raise RuntimeError(f"Gemini API error (code={code}): {exc}") from exc
+    raise AssertionError("unreachable")
 
 
 def _mime_for_path(path: Path) -> str:
@@ -643,6 +715,7 @@ def run_restore(
 
     inventory = build_inventory(archive_root, media_manifest_path, rins=rins)
     targets, skipped = _select_targets(inventory, rins)
+    stem_counts = _count_manifest_photo_stems(media_manifest_path)
 
     # Reuse a single genai.Client across the entire batch (created only when executing real calls)
     shared_client = client
@@ -655,7 +728,7 @@ def run_restore(
         if not src_path.is_file():
             raise FileNotFoundError(f"Source photo missing on disk: {src_path}")
         source_sha256 = compute_sha256(src_path)
-        stem = src_path.stem
+        stem = _output_stem_for_item(item["rel_path"], item["rin"], stem_counts)
 
         restored_path = out_dir / "restored" / f"{stem}.{ext}"
         colorized_path = out_dir / "colorized" / f"{stem}.{ext}"
@@ -766,6 +839,22 @@ def run_restore(
     }
 
 
+def _qa_img_src(raw_path: str, html_dir: Path) -> str:
+    """Convert a filesystem path to a POSIX path relative to `html_dir` (for cross-platform HTML img src)."""
+    if not raw_path:
+        return ""
+    if raw_path.startswith(("data:", "http://", "https://", "file://")):
+        return raw_path
+    p = Path(raw_path)
+    if p.is_absolute() or p.exists():
+        try:
+            rel = os.path.relpath(p.resolve(), html_dir.resolve())
+            return Path(rel).as_posix()
+        except ValueError:
+            return p.resolve().as_uri()
+    return raw_path.replace("\\", "/")
+
+
 def render_qa_comparison_html(
     items: list[dict[str, Any]],
     out_html: Path,
@@ -773,13 +862,14 @@ def render_qa_comparison_html(
 ) -> Path:
     """Generate a static side-by-side HTML visual QA page (Original | Restored | Colorized) before promotion."""
     safe_title = html.escape(title)
+    html_dir = out_html.parent.resolve()
     rows: list[str] = []
     for item in items:
         rin = html.escape(str(item.get("rin") or ""))
         cat = html.escape(str(item.get("category") or ""))
-        orig = html.escape(str(item.get("original_path") or item.get("source_rel_path") or ""))
-        rest = html.escape(str(item.get("restored_path") or ""))
-        col = html.escape(str(item.get("colorized_path") or ""))
+        orig = html.escape(_qa_img_src(str(item.get("original_path") or item.get("source_rel_path") or ""), html_dir))
+        rest = html.escape(_qa_img_src(str(item.get("restored_path") or ""), html_dir))
+        col = html.escape(_qa_img_src(str(item.get("colorized_path") or ""), html_dir))
         cols = [f"<figure><img src='{orig}' alt='Original {rin}'><figcaption>Original</figcaption></figure>"]
         if rest:
             cols.append(
@@ -877,6 +967,7 @@ def promote_restorations(
     """Promote human-approved restored/colorized images into `media/restored/` & `media/colorized/` WebP."""
     inventory = build_inventory(archive_root, media_manifest_path, rins=rins)
     by_rin = {item["rin"]: item for item in inventory["items"]}
+    stem_counts = _count_manifest_photo_stems(media_manifest_path)
     manifest = _load_or_init_restoration_manifest(restoration_manifest_path)
 
     target_rins = rins if rins else list(by_rin.keys())
@@ -898,7 +989,7 @@ def promote_restorations(
         src_path = resolve_archive_path(archive_root, item["rel_path"])
         if not src_path.is_file():
             raise FileNotFoundError(f"Canonical original missing on disk: {src_path}")
-        stem = src_path.stem
+        stem = _output_stem_for_item(item["rel_path"], rin, stem_counts)
 
         cand_restored = restored_file or (
             _find_staged_variant(staging_dir, "restored", stem) if staging_dir is not None else None
@@ -912,11 +1003,14 @@ def promote_restorations(
             continue
 
         source_sha256 = compute_sha256(src_path)
+        src_metrics = item.get("metrics") or {}
         entry_payload: dict[str, Any] = {
             "rin": rin,
             "category": item["category"],
             "source_rel_path": item["rel_path"],
             "source_sha256": source_sha256,
+            "source_width": src_metrics.get("width"),
+            "source_height": src_metrics.get("height"),
             "model": model,
             "approved_at": _utc_now_iso(),
         }
@@ -956,8 +1050,19 @@ def promote_restorations(
     }
 
 
-def _parse_crop_box(position: Any, width: int, height: int) -> tuple[int, int, int, int]:
-    """Convert a crop box (normalized [x1,y1,x2,y2], pixel [x1,y1,x2,y2], or dict) into clamped pixel coords."""
+def _parse_crop_box(
+    position: Any,
+    width: int,
+    height: int,
+    *,
+    source_width: int | None = None,
+    source_height: int | None = None,
+) -> tuple[int, int, int, int]:
+    """Convert a crop box (normalized [x1,y1,x2,y2], pixel [x1,y1,x2,y2], or dict) into clamped pixel coords.
+
+    When `source_width`/`source_height` differ from `(width, height)` (e.g. parent downscaled by `promote`),
+    pixel-coordinate crop boxes authored against the original scan are scaled proportionally.
+    """
     if isinstance(position, dict):
         if all(k in position for k in ("left", "top", "right", "bottom")):
             vals = [
@@ -985,7 +1090,12 @@ def _parse_crop_box(position: Any, width: int, height: int) -> tuple[int, int, i
         x2 = int(round(vals[2] * width))
         y2 = int(round(vals[3] * height))
     else:
-        x1, y1, x2, y2 = (int(round(v)) for v in vals)
+        sx = (width / float(source_width)) if (source_width and source_width > 0) else 1.0
+        sy = (height / float(source_height)) if (source_height and source_height > 0) else 1.0
+        x1 = int(round(vals[0] * sx))
+        y1 = int(round(vals[1] * sy))
+        x2 = int(round(vals[2] * sx))
+        y2 = int(round(vals[3] * sy))
 
     x1 = max(0, min(width - 1, x1))
     y1 = max(0, min(height - 1, y1))
@@ -994,13 +1104,26 @@ def _parse_crop_box(position: Any, width: int, height: int) -> tuple[int, int, i
     return (x1, y1, x2, y2)
 
 
-def _crop_and_encode_webp(source_path: Path, position: Any, max_edge: int = CUTOUT_MAX_EDGE) -> dict[str, Any]:
+def _crop_and_encode_webp(
+    source_path: Path,
+    position: Any,
+    max_edge: int = CUTOUT_MAX_EDGE,
+    *,
+    source_width: int | None = None,
+    source_height: int | None = None,
+) -> dict[str, Any]:
     """Crop a promoted parent image by `position`, bound to `max_edge`, and encode WebP in memory."""
-    from PIL import Image, ImageOps
+    Image, ImageOps, _, _ = _require_imaging_deps()
 
     with Image.open(source_path) as im:
         im_norm = ImageOps.exif_transpose(im).convert("RGB")
-        box = _parse_crop_box(position, im_norm.width, im_norm.height)
+        box = _parse_crop_box(
+            position,
+            im_norm.width,
+            im_norm.height,
+            source_width=source_width,
+            source_height=source_height,
+        )
         return _encode_pil_image(im_norm.crop(box), ext="webp", max_edge=max_edge, quality=PROMOTE_WEBP_QUALITY)
 
 
@@ -1011,6 +1134,7 @@ def sync_cutouts(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Derive restored/colorized avatar cutouts (max 512x512 WebP) from promoted parent photos."""
+    Image, ImageOps, _, _ = _require_imaging_deps()
     media_entries = load_media_manifest(media_manifest_path)
     media_by_rin = {e["rin"]: e for e in media_entries}
     manifest = _load_or_init_restoration_manifest(restoration_manifest_path)
@@ -1057,6 +1181,15 @@ def sync_cutouts(
                 "source_rel_path": entry["rel_path"],
             }
 
+    all_stems = Counter(Path(str(me.get("rel_path") or "")).stem for me in media_entries)
+    parent_dims_cache: dict[str, tuple[int | None, int | None]] = {}
+
+    def _oriented_size(img_path: Path) -> tuple[int, int]:
+        with Image.open(img_path) as pim:
+            w, h = pim.size
+            orient = pim.getexif().get(274, 1)
+            return (h, w) if orient in (5, 6, 7, 8) else (w, h)
+
     synced: list[dict[str, Any]] = []
     for c_rin, spec in sorted(cutout_specs.items()):
         p_rin = spec["parent_rin"]
@@ -1072,8 +1205,22 @@ def sync_cutouts(
         cutout_src_path = resolve_archive_path(archive_root, cutout_rel)
         if not cutout_src_path.is_file():
             raise FileNotFoundError(f"Cutout source file missing on disk: {cutout_src_path}")
-        cutout_stem = cutout_src_path.stem
+        cutout_stem = _output_stem_for_item(cutout_rel, c_rin, all_stems)
         cutout_sha = compute_sha256(cutout_src_path)
+
+        if p_rin not in parent_dims_cache:
+            pw, ph = parent_rest.get("source_width"), parent_rest.get("source_height")
+            if isinstance(pw, int) and isinstance(ph, int):
+                parent_dims_cache[p_rin] = (pw, ph)
+            else:
+                parent_src_rel = str(parent_rest.get("source_rel_path") or "")
+                parent_src_path = resolve_archive_path(archive_root, parent_src_rel) if parent_src_rel else None
+                parent_dims_cache[p_rin] = (
+                    _oriented_size(parent_src_path)
+                    if parent_src_path is not None and parent_src_path.is_file()
+                    else (None, None)
+                )
+        parent_orig_w, parent_orig_h = parent_dims_cache[p_rin]
 
         entry_payload: dict[str, Any] = {
             "rin": c_rin,
@@ -1093,7 +1240,13 @@ def sync_cutouts(
             parent_var_path = resolve_archive_path(archive_root, parent_var["rel_path"])
             if not parent_var_path.is_file():
                 continue
-            cropped = _crop_and_encode_webp(parent_var_path, spec["position"], CUTOUT_MAX_EDGE)
+            cropped = _crop_and_encode_webp(
+                parent_var_path,
+                spec["position"],
+                CUTOUT_MAX_EDGE,
+                source_width=parent_orig_w if isinstance(parent_orig_w, int) else None,
+                source_height=parent_orig_h if isinstance(parent_orig_h, int) else None,
+            )
             rel_dest = f"media/{variant}/{cutout_stem}.webp"
             dest_path = resolve_archive_path(archive_root, rel_dest)
             writes.append((dest_path, cropped["data"]))

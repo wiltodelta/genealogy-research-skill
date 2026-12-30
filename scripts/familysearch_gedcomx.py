@@ -44,7 +44,8 @@ def extract_ark(url: Any) -> str:
     if not isinstance(url, str):
         return ""
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc not in {"www.familysearch.org", "familysearch.org"}:
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme.lower() not in {"http", "https"} or host not in {"www.familysearch.org", "familysearch.org"}:
         return ""
     match = ARK_RE.fullmatch(parsed.path)
     return f"{match.group(1)}:{match.group(2)}" if match else ""
@@ -161,6 +162,8 @@ def parse_gedcomx(document: dict[str, Any], source_sha256: str = "") -> dict[str
             collections.extend(titles)
         elif ark.startswith("1:2:"):
             record_arks.append(ark)
+            citations.extend(cites)
+        elif ark.startswith("1:1:") and cites:
             citations.extend(cites)
 
     # Also check links.self for record ARK

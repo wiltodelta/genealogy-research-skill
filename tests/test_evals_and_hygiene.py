@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_skill_md_links_all_exist_on_disk() -> None:
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-    refs = set(re.findall(r"`(references/[a-z0-9\-]+\.md)`", skill_text))
+    refs = set(re.findall(r"`(references/[A-Za-z0-9_/\-]+\.md)`", skill_text))
     scripts = set(re.findall(r"`(scripts/[a-z0-9_]+\.py)`", skill_text))
     assert len(refs) >= 15
     assert len(scripts) >= 10
@@ -50,12 +50,20 @@ def test_scripts_use_logging_not_print_and_license_has_mit_attribution() -> None
 def test_no_accidental_personal_emails_or_phone_numbers_in_repo() -> None:
     email_re = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
     phone_re = re.compile(r"\+7[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}")
-    for folder in ("references", "evals", "tests/fixtures"):
-        for path in (ROOT / folder).rglob("*"):
-            if not path.is_file():
+    allowed_synthetic = {"genealogy-research@genealogy-research", "user@example.com", "test@example.com"}
+    scan_targets = [ROOT / p for p in ("references", "evals", "tests", "scripts", "docs", "examples", "README.md")]
+    for target in scan_targets:
+        paths = [target] if target.is_file() else list(target.rglob("*"))
+        for path in paths:
+            if not path.is_file() or path.suffix.lower() in {".png", ".jpg", ".webp", ".gz", ".pyc", ".pem"}:
+                continue
+            if "__pycache__" in path.parts or "demo" in path.parts:
                 continue
             text = path.read_text(encoding="utf-8")
-            assert not email_re.search(text), f"Unexpected email address in {path.relative_to(ROOT)}"
+            for match in email_re.findall(text):
+                if match.lower() in allowed_synthetic or match.endswith((".example", ".invalid")):
+                    continue
+                raise AssertionError(f"Unexpected email address {match!r} in {path.relative_to(ROOT)}")
             assert not phone_re.search(text), f"Unexpected phone number in {path.relative_to(ROOT)}"
 
 

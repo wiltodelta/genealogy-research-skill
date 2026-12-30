@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from PIL import Image
 
 import scripts.frontier_crawler as fc
@@ -318,3 +319,50 @@ def test_v1_state_migration(tmp_path: Path) -> None:
     assert migrated["expanded_parents_qids"] == ["Q1", "Q2"]
     assert migrated["expanded_side_qids"] == ["Q1", "Q2"]
     assert migrated["enriched_qids"] == []
+
+
+def test_frontier_security_julian_leap_day_and_stdout_cli(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Host allowlist blocks file:// and untrusted hosts in WikidataClient.download_image
+    wd = fc.WikidataClient()
+    assert wd.download_image("file:///etc/passwd") is None
+    assert wd.download_image("https://evil.example/portrait.jpg") is None
+
+    # Julian century leap day 1900-02-29 converts cleanly to 13 MAR 1900 Gregorian
+    jul_claim = {
+        "mainsnak": {
+            "datavalue": {
+                "value": {
+                    "time": "+1900-02-29T00:00:00Z",
+                    "precision": 11,
+                    "calendarmodel": "http://www.wikidata.org/entity/Q1985786",
+                }
+            }
+        }
+    }
+    assert fc.parse_wd_time(jul_claim, max_year=2026) == ("13 MAR 1900", 1900)
+
+    # Portrait download rejects traversal pid even if GEDCOM contains malicious xref
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    by_id = {"../../evil": ["0 @../../evil@ INDI"]}
+    added = fc._download_portraits(
+        [("../../evil", "Q123", "Bad Person", "Portrait.jpg")],
+        max_portraits=5,
+        dry_run=False,
+        media_dir=media_dir,
+        by_id=by_id,
+        wd=FakeWikidataClient(),
+    )
+    assert added == 0
+    assert list(media_dir.iterdir()) == []
+
+    # CLI `status` emits valid JSON to stdout (not stderr log)
+    gf = tmp_path / "mini.ged"
+    gf.write_text("0 HEAD\n0 @I1@ INDI\n1 NAME Petr /Vetrov/\n0 TRLR\n", encoding="utf-8")
+    capsys.readouterr()
+    assert fc.main(["status", "--gedcom", str(gf), "--roots", "I1"]) == 0
+    out_json = json.loads(capsys.readouterr().out)
+    assert out_json["total_people"] == 1

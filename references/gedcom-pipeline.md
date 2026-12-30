@@ -51,8 +51,10 @@ Each entry records relative path, byte size, `sha256`, `md5`, and image pixel di
 
 ```bash
 python3 scripts/gedcom_tool.py verify-manifest path/to/media-manifest.json
-python3 scripts/gedcom_tool.py verify-restorations path/to/restoration_manifest.json --media-manifest path/to/media_manifest.json
+python3 scripts/gedcom_tool.py verify-restorations path/to/restoration_manifest.json --media-manifest path/to/media-manifest.json
 ```
+
+(Both `media-manifest.json` and `media_manifest.json` layouts are supported by the local manifest loader; pick one filename consistently per workspace.)
 
 ## 4. Portable interchange exports & bundles (experimental subset)
 
@@ -65,12 +67,16 @@ python3 scripts/gedcom_tool.py export path/to/family.ged --format gramps-xml --o
 # Experimental GEDCOM 7.0 (.ged)
 python3 scripts/gedcom_tool.py export path/to/family.ged --format gedcom7 --out path/to/family.ged7.ged
 
+# Structured JSON or formula-safe CSV
+python3 scripts/gedcom_tool.py export path/to/family.ged --format json --out path/to/family.json
+python3 scripts/gedcom_tool.py export path/to/family.ged --format csv --out path/to/family.csv
+
 # Portable archives: GEDZIP 7.0 (.gdz) or Gramps Package (.gpkg)
 python3 scripts/gedcom_tool.py bundle path/to/family.ged --format gdz --media-dir path/to/media --restorations path/to/restoration_manifest.json --out path/to/family.gdz
 ```
 
-- **Important:** `export` (`gramps-xml`, `gedcom7`) and `bundle` implement an **experimental, lossy subset** (Gramps XML exports individuals, families, vital events, places, and source titles, while omitting citations/notes/media; GEDCOM 7.0 normalizes the header and merges `CONC` lines in order without full schema/media-type rewriting). Always retain the canonical GEDCOM 5.5.1 file as the archival master.
-- Use `scripts/gedcom_tool.py calendar <YYYY-MM-DD> --to gregorian|julian` for deterministic Old Style <-> New Style conversion, and `scripts/gedcom_tool.py research-log` to record bounded negative-search coverage.
+- **Important:** `export` supports `gramps-xml`, `gedcom7`, `json`, and `csv`. `gedcom7` emits `1 SCHMA` declarations for custom `_` tags, normalizes `FORM` to IANA MIME types, rewrites `@#DJULIAN@` dates, maps `NO CHIL` to `1 NCHI 0` (preserving citations), uppercases `PEDI`/`RESN`, and merges `CONC` lines; `gramps-xml` exports an experimental subset (individuals, families, vital events, places, and source titles). Always retain the canonical GEDCOM 5.5.1 file as the archival master.
+- Use `scripts/gedcom_tool.py calendar <date-or-numeral> --to gregorian|julian|french-republican|hebrew-gematria|cyrillic-numeral` for deterministic calendar and numeral conversions, and `scripts/gedcom_tool.py research-log` to record bounded negative-search coverage.
 
 ## 5. Interactive static HTML atlas (`scripts/build_atlas.py`)
 
@@ -86,11 +92,13 @@ python3 scripts/build_atlas.py path/to/family.ged \
   --out path/to/share_site/atlas.html
 ```
 
-The starter atlas includes four synchronized views:
-1. **Interactive Tree & Directory:** Filterable person index with parent/spouse/child navigation and source citations.
-2. **Geocoded Place Map:** Interactive SVG/coordinate map of ancestral settlements with linked residents and event counts (from optional `places.json` coordinates).
-3. **Military & Repression Timeline:** Chronological view of military service (`MILT`/WWI/WWII), repression/rehabilitation, and deportation events extracted from GEDCOM events and notes.
-4. **Updates Feed:** Dated changelog of archival discoveries, DNA confirmations, and reconciled relative submissions (`updates_log.json`, maintained via `scripts/gedcom_tool.py record-update`).
+The atlas includes six synchronized views:
+1. **Family Tree:** Interactive pan/zoom generational canvas with ancestor portraits, marriage-year labels, citation-strength connectors, pedigree-collapse markers, and a docked Person Dossier panel (showing cited sources and optional deceased notes).
+2. **Photo Gallery:** Filterable portrait wall with 3-way restoration lightbox (`Original | Restored | Color`) and FADGI/C2PA provenance badges.
+3. **Directory:** Searchable person index (filtering by name, birth place, and death place) with parent/spouse/child navigation and source citations.
+4. **Place Map:** Offline Natural Earth SVG map of ancestral settlements with clickable resident lists and connections between recorded places (from optional `places.json` coordinates).
+5. **Timeline:** Chronological view of military service (`MILT`/WWI/WWII), repression/rehabilitation, and deportation events extracted from GEDCOM events and notes.
+6. **Updates:** Dated changelog of archival discoveries, DNA confirmations, and reconciled relative submissions (`updates_log.json`, maintained via `scripts/gedcom_tool.py record-update`).
 
 ### Privacy isolation for living people
 

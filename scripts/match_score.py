@@ -308,8 +308,8 @@ _DM_RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...], tuple[str, ...]], 
     ("iu", ("1",), ("",), ("",)),
     ("kh", ("5",), ("5",), ("5",)),
     ("ks", ("5",), ("54",), ("54",)),
-    ("mn", ("",), ("66",), ("66",)),
-    ("nm", ("",), ("66",), ("66",)),
+    ("mn", ("66",), ("66",), ("66",)),
+    ("nm", ("66",), ("66",), ("66",)),
     ("oi", ("0",), ("1",), ("",)),
     ("oj", ("0",), ("1",), ("",)),
     ("oy", ("0",), ("1",), ("",)),
@@ -616,17 +616,22 @@ def score_pair(
     if sur_a and sur_b:
         norm_a = normalize_surname(sur_a, system=name_system)
         norm_b = normalize_surname(sur_b, system=name_system)
-        if name_system.lower() == "hispanic" and norm_a and norm_b:
-            # Positional check: paternal surname (index 0) must agree for exact match
+        is_hispanic = name_system.lower() == "hispanic" and bool(norm_a) and bool(norm_b)
+        if is_hispanic:
+            # Positional check: paternal surname (index 0) must agree for exact, phonetic, or fuzzy match
             exact_overlap = norm_a[0] == norm_b[0]
+            cmp_a, cmp_b = norm_a[0], norm_b[0]
+            cmp_norm_a, cmp_norm_b = [norm_a[0]], [norm_b[0]]
         else:
             exact_overlap = bool(set(norm_a) & set(norm_b))
-        dm_overlap = bool(set(daitch_mokotoff(sur_a)) & set(daitch_mokotoff(sur_b)))
-        bmpm_overlap = bool(set(bmpm_phonetic_tokens(sur_a)) & set(bmpm_phonetic_tokens(sur_b)))
-        mp_a = {k for k in double_metaphone(sur_a) if len(k) >= 2}
-        mp_b = {k for k in double_metaphone(sur_b) if len(k) >= 2}
+            cmp_a, cmp_b = sur_a, sur_b
+            cmp_norm_a, cmp_norm_b = norm_a, norm_b
+        dm_overlap = bool(set(daitch_mokotoff(cmp_a)) & set(daitch_mokotoff(cmp_b)))
+        bmpm_overlap = bool(set(bmpm_phonetic_tokens(cmp_a)) & set(bmpm_phonetic_tokens(cmp_b)))
+        mp_a = {k for k in double_metaphone(cmp_a) if len(k) >= 2}
+        mp_b = {k for k in double_metaphone(cmp_b) if len(k) >= 2}
         mp_overlap = bool(mp_a & mp_b)
-        jw = max((jaro_winkler(x, y) for x in norm_a for y in norm_b), default=0.0)
+        jw = max((jaro_winkler(x, y) for x in cmp_norm_a for y in cmp_norm_b), default=0.0)
         # Base u-probability modulated by surname frequency or polyphyletic prior (King & Jobling 2009)
         u_base, is_polyphyletic = _infer_surname_u(norm_a, norm_b, surname_freq)
         if exact_overlap:
@@ -697,17 +702,19 @@ def score_pair(
         total_llr += w
         breakdown["birth_year"] = {"status": status, "diff": diff, "weight": round(w, 2)}
 
-    # 4. Birth place
+    # 4. Birth place (ignore generic geographic stopwords when scoring partial overlap)
     pl_a = str(rec_a.get("birth_place") or "").strip()
     pl_b = str(rec_b.get("birth_place") or "").strip()
     if pl_a and pl_b:
         ta = {t for t in _compare_fold(pl_a).split() if len(t) >= 2}
         tb = {t for t in _compare_fold(pl_b).split() if len(t) >= 2}
+        ta_sig = ta - _PLACE_STOPWORDS
+        tb_sig = tb - _PLACE_STOPWORDS
         jw_p = jaro_winkler(pl_a, pl_b)
         if ta and tb and ta == tb:
             w = _llr(0.88, 0.02)
             status = "exact"
-        elif (ta & tb) or jw_p >= 0.85:
+        elif (ta_sig & tb_sig) or (not ta_sig and not tb_sig and (ta & tb)) or jw_p >= 0.85:
             w = _llr(0.75, 0.08)
             status = "partial_overlap"
         else:
@@ -1038,11 +1045,55 @@ def bmpm_phonetic_tokens(raw: str, lang: str | None = None) -> list[str]:
     return sorted(out)
 
 
+_PLACE_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "russia",
+        "russian",
+        "empire",
+        "ussr",
+        "ukraine",
+        "belarus",
+        "poland",
+        "germany",
+        "england",
+        "scotland",
+        "wales",
+        "ireland",
+        "usa",
+        "united",
+        "states",
+        "county",
+        "oblast",
+        "guberniya",
+        "gubernia",
+        "uezd",
+        "uyezd",
+        "volost",
+        "district",
+        "province",
+        "region",
+        "state",
+        "village",
+        "town",
+        "city",
+        "parish",
+        "synthetic",
+        "rossiya",
+        "selo",
+        "derevnya",
+        "gorod",
+        "rayon",
+    }
+)
+
+
 def _infer_surname_u(norm_a: list[str], norm_b: list[str], surname_freq: float | None) -> tuple[float, bool]:
     """Return (u_probability, is_polyphyletic) using King & Jobling (2009) frequency prior."""
     folded = {re.sub(r"[^a-z]", "", _compare_fold(s)) for s in norm_a + norm_b}
     is_poly = bool(folded & _POLYPHYLETIC_SURNAMES)
     if surname_freq is not None:
+        if not math.isfinite(surname_freq) or surname_freq <= 0.0:
+            raise ValueError(f"surname_freq must be a positive finite number (got {surname_freq!r})")
         return (min(max(surname_freq, 0.0002), 0.15), is_poly)
     return (0.03 if is_poly else 0.005, is_poly)
 
@@ -1241,10 +1292,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "score":
             ra = json.loads(args.record_a.read_text(encoding="utf-8"))
             rb = json.loads(args.record_b.read_text(encoding="utf-8"))
+            if not isinstance(ra, dict) or not isinstance(rb, dict):
+                raise ValueError("score requires two JSON objects")
             out = score_pair(ra, rb, name_system=args.system, surname_freq=args.surname_freq)
         elif args.command == "household-rank":
             qh = json.loads(args.query_household_json.read_text(encoding="utf-8"))
             ch = json.loads(args.candidates_json.read_text(encoding="utf-8"))
+            if not isinstance(qh, dict) or not isinstance(ch, list):
+                raise ValueError("household-rank requires a query JSON object and candidate JSON list")
             out = rank_household_candidates(
                 qh,
                 ch,
@@ -1255,6 +1310,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             q = json.loads(args.query_json.read_text(encoding="utf-8"))
             cands = json.loads(args.candidates_json.read_text(encoding="utf-8"))
+            if not isinstance(q, dict) or not isinstance(cands, list):
+                raise ValueError("rank requires a query JSON object and candidate JSON list")
             out = rank_candidates(
                 q,
                 cands,
@@ -1266,7 +1323,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         sys.stdout.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
         return 0
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
         log.error("match_score failed: %s", exc)
         return 2
 

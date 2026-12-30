@@ -162,7 +162,11 @@ def test_iiif_pagination_direct_url_and_error_handling(tmp_path: Path, capsys: p
 
 
 def test_ssrf_guard_cgnat_and_iiif_collection() -> None:
-    from scripts.iiif_fetch import validate_public_http_url
+    import io
+    import urllib.request
+
+    from scripts._http import SafeRedirectHandler, read_bounded
+    from scripts.iiif_fetch import _public_url_validator, validate_public_http_url
 
     with pytest.raises(ValueError):
         validate_public_http_url("http://127.0.0.1/manifest.json")
@@ -171,7 +175,26 @@ def test_ssrf_guard_cgnat_and_iiif_collection() -> None:
     with pytest.raises(ValueError):
         validate_public_http_url("http://169.254.169.254/latest/meta-data/")
     with pytest.raises(ValueError):
+        validate_public_http_url("http://[::1]/manifest.json")
+    with pytest.raises(ValueError):
+        validate_public_http_url("http://[::ffff:127.0.0.1]/manifest.json")
+    with pytest.raises(ValueError):
         validate_public_http_url("file:///etc/passwd")
+
+    # Redirect SSRF guard blocks 302 hops to private/loopback targets
+    import http.client
+
+    redir = SafeRedirectHandler(_public_url_validator)
+    req = urllib.request.Request("https://gallica.bnf.fr/manifest.json")
+    with pytest.raises(ValueError):
+        redir.redirect_request(req, io.BytesIO(), 302, "Found", http.client.HTTPMessage(), "http://127.0.0.1/secret")
+
+    # Bounded reader rejects payloads exceeding max_bytes
+    with pytest.raises(ValueError, match="safety limit"):
+        read_bounded(io.BytesIO(b"x" * 2048), 1024)
+
+    # Institution matching requires exact domain or subdomain suffix (not substring spoofing)
+    assert detect_institution("https://notloc.gov.evil.com/manifest.json") == "notloc.gov.evil.com"
 
     col = {
         "@context": "http://iiif.io/api/presentation/3/context.json",

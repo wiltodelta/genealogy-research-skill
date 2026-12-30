@@ -19,10 +19,10 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import configure_utf8_stdio
+    from . import atomic_write_bytes, configure_utf8_stdio
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import configure_utf8_stdio
+    from scripts import atomic_write_bytes, configure_utf8_stdio
 
 log = logging.getLogger(__name__)
 PATCH_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -59,18 +59,23 @@ def submit_patch(
     payload["patch_id"] = pid
     target = inbox_dir / "pending" / f"{pid}.json"
     if not dry_run:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"Pending patch already exists: {target}")
+        atomic_write_bytes(target, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return {"patch": payload, "path": str(target), "dry_run": dry_run}
 
 
 def list_patches(inbox_dir: Path, state: str = "pending") -> list[dict[str, Any]]:
     """List patches in pending or archived state."""
+    if state not in {"pending", "archived"}:
+        raise ValueError(f"Invalid inbox state {state!r}; expected 'pending' or 'archived'")
     folder = inbox_dir / state
     if not folder.is_dir():
         return []
     patches: list[dict[str, Any]] = []
     for path in sorted(folder.glob("*.json")):
+        if path.is_symlink() or not path.is_file():
+            continue
         patches.append(json.loads(path.read_text(encoding="utf-8")))
     return patches
 
@@ -104,8 +109,7 @@ def archive_patch(
     data["archival_source"] = archival_source.strip()
     data["archived_at"] = datetime.now(UTC).isoformat()
     if not dry_run:
-        archived_root.mkdir(parents=True, exist_ok=True)
-        dst.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        atomic_write_bytes(dst, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
         src.unlink()
     return {"patch": data, "archived_path": str(dst), "dry_run": dry_run}
 

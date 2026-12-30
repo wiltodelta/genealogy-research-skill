@@ -109,9 +109,9 @@ def _meiosis_gamete(
     scale = FEMALE_MAP_SCALE if sex == "F" else (MALE_MAP_SCALE if sex == "M" else 1.0)
     eff_len = chrom_len * scale
     if use_interference and interference_nu > 1.0:
-        # Stationary gamma-renewal crossover process along [0, eff_len]
+        # Stationary gamma-renewal crossover process along [0, eff_len] (size-biased first interval Gamma(nu+1, nu))
         cuts: list[float] = []
-        pos = rng.random() * rng.gammavariate(interference_nu, 1.0 / interference_nu)
+        pos = rng.random() * rng.gammavariate(interference_nu + 1.0, 1.0 / interference_nu)
         while pos < eff_len:
             cuts.append(pos / scale)
             pos += rng.gammavariate(interference_nu, 1.0 / interference_nu)
@@ -301,6 +301,8 @@ def banyan_score_hypotheses(
     seed: int = 42,
 ) -> dict[str, Any]:
     """Rank competing pedigree hypotheses using BanyanDNA-lite 22-chr simulation + sqrt(f) Cholesky MVN."""
+    if trials < 1:
+        raise ValueError(f"trials must be >= 1 (got {trials})")
     relatives = sorted(observed_cm.keys())
     obs_vec = [float(observed_cm[r]) for r in relatives]
     raw_results: list[dict[str, Any]] = []
@@ -378,8 +380,17 @@ def leiden_cluster_icw(
 
     deg = {u: sum(adj[u].values()) for u in nodes}
     two_m = sum(deg.values())
+    if two_m <= 0.0:
+        return {
+            "algorithm": "louvain_cc_refinement",
+            "resolution": resolution,
+            "modularity": 0.0,
+            "cluster_count": len(nodes),
+            "clusters": [{"cluster_id": i + 1, "size": 1, "members": [u]} for i, u in enumerate(nodes)],
+        }
     comm = {u: idx for idx, u in enumerate(nodes)}
     comm_tot = {idx: deg[u] for idx, u in enumerate(nodes)}
+    next_comm_id = len(nodes)
 
     # Phase 1: Louvain local moving with resolution gamma
     for _ in range(max_passes):
@@ -391,13 +402,19 @@ def leiden_cluster_icw(
             neigh_weights: dict[int, float] = defaultdict(float)
             for v, w in adj[u].items():
                 neigh_weights[comm[v]] += w
+            gain_cur = neigh_weights.get(cur_c, 0.0) - resolution * (comm_tot[cur_c] * k_u) / two_m
             best_c = cur_c
-            best_gain = 0.0
+            best_gain = gain_cur
             for cand_c, k_in in neigh_weights.items():
                 gain = k_in - resolution * (comm_tot[cand_c] * k_u) / two_m
                 if gain > best_gain + 1e-9:
                     best_gain = gain
                     best_c = cand_c
+            # Allow splitting into a fresh singleton community (gain = 0.0) when current community has negative gain
+            if comm_tot[cur_c] > 0.0 and best_gain + 1e-9 < 0.0:
+                best_c = next_comm_id
+                next_comm_id += 1
+                best_gain = 0.0
             comm[u] = best_c
             comm_tot[best_c] = comm_tot.get(best_c, 0.0) + k_u
             if best_c != cur_c:
@@ -458,33 +475,49 @@ def xdna_eligible_ancestors(
 ) -> dict[str, Any]:
     """Identify ancestors who can transmit X-DNA to `root` (blocking all M -> M edges).
 
-    `pedigree` maps person_id -> (father_id_or_None, mother_id_or_None, sex "M"|"F").
+    `pedigree` maps person_id -> (father_id_or_None, mother_id_or_None, sex "M"|"F"|"U").
+    Requires explicit female sex (`"F"`) to traverse a paternal X-DNA edge, matching `render_fan_chart_svg`.
     """
     if root not in pedigree:
         raise ValueError(f"Root {root} not found in pedigree.")
     eligible: dict[str, dict[str, Any]] = {}
-    queue: list[tuple[str, int, float]] = [(root, 0, 1.0)]
-    while queue:
-        pid, gen, weight = queue.pop(0)
+    path_seen: set[str] = {root}
+
+    def _visit(pid: str, gen: int, weight: float) -> None:
         if gen >= max_generations:
-            continue
-        father, mother, sex = pedigree.get(pid, (None, None, "U"))
+            return
+        father, mother, raw_sex = pedigree.get(pid, (None, None, "U"))
+        sex = str(raw_sex or "U").strip().upper()[:1]
         # Mother always transmits an X chromosome to both sons and daughters
         if mother and mother in pedigree:
+            if mother in path_seen:
+                raise ValueError(f"Pedigree cycle detected involving {mother!r}")
             next_w = weight * (1.0 if sex == "M" else 0.5)
             rec = eligible.setdefault(mother, {"id": mother, "min_gen": gen + 1, "weight": 0.0, "paths": 0})
             rec["min_gen"] = min(rec["min_gen"], gen + 1)
             rec["weight"] += next_w
             rec["paths"] += 1
-            queue.append((mother, gen + 1, next_w))
-        # Father transmits an X chromosome ONLY to daughters (NEVER M -> M)
-        if father and father in pedigree and sex != "M":
+            path_seen.add(mother)
+            try:
+                _visit(mother, gen + 1, next_w)
+            finally:
+                path_seen.discard(mother)
+        # Father transmits an X chromosome ONLY to confirmed daughters (blocks M -> M and unknown sex)
+        if father and father in pedigree and sex == "F":
+            if father in path_seen:
+                raise ValueError(f"Pedigree cycle detected involving {father!r}")
             next_w = weight * 0.5
             rec = eligible.setdefault(father, {"id": father, "min_gen": gen + 1, "weight": 0.0, "paths": 0})
             rec["min_gen"] = min(rec["min_gen"], gen + 1)
             rec["weight"] += next_w
             rec["paths"] += 1
-            queue.append((father, gen + 1, next_w))
+            path_seen.add(father)
+            try:
+                _visit(father, gen + 1, next_w)
+            finally:
+                path_seen.discard(father)
+
+    _visit(root, 0, 1.0)
 
     by_gen: dict[int, int] = defaultdict(int)
     for rec in eligible.values():
@@ -493,7 +526,7 @@ def xdna_eligible_ancestors(
 
     return {
         "root": root,
-        "root_sex": pedigree[root][2],
+        "root_sex": str(pedigree[root][2] or "U").strip().upper()[:1],
         "eligible_count": len(eligible),
         "count_by_generation": dict(sorted(by_gen.items())),
         "ancestors": sorted(eligible.values(), key=lambda r: (r["min_gen"], -r["weight"], r["id"])),
@@ -734,9 +767,23 @@ def classify_2nd_degree_crest(
     }
 
 
-def _norm_chrom_id(raw: Any) -> str:
-    s = str(raw or "").strip().lower().removeprefix("chr").lstrip("0")
-    return s or "0" if raw else ""
+def normalize_chrom_id(raw: Any) -> str:
+    """Normalize chromosome identifiers (`chr7`, `07`, `23`->`X`, `24`/`25`->`Y`, `26`/`M`->`MT`)."""
+    s = str(raw or "").strip().upper()
+    if s.startswith("CHR"):
+        s = s[3:]
+    if s.isdigit():
+        num = int(s)
+        if num == 23:
+            return "X"
+        if num in {24, 25}:
+            return "Y"
+        if num == 26:
+            return "MT"
+        return str(num)
+    if s in {"M", "MT", "MTDNA"}:
+        return "MT"
+    return s
 
 
 def filter_ibd_segments(
@@ -753,7 +800,7 @@ def filter_ibd_segments(
     for seg in segments:
         cm = float(seg.get("cm") or 0.0)
         snps = seg.get("snps")
-        chrom = _norm_chrom_id(seg.get("chr") or seg.get("chrom"))
+        chrom = normalize_chrom_id(seg.get("chr") or seg.get("chrom"))
         start_mb = float(seg["start_bp"]) / 1e6 if seg.get("start_bp") is not None else None
         end_mb = float(seg["end_bp"]) / 1e6 if seg.get("end_bp") is not None else None
 
@@ -787,13 +834,30 @@ def filter_ibd_segments(
 def aggregate_ancestor_ibd_druid(descendant_segments: list[dict[str, Any]]) -> dict[str, Any]:
     """Reconstruct ungenotyped ancestor IBD profile via DRUID-style interval union across descendants."""
     by_chr: dict[str, list[tuple[float, float, float, str]]] = {}
+    chr_unit: dict[str, str] = {}
     for seg in descendant_segments:
-        chrom = _norm_chrom_id(seg.get("chr") or seg.get("chrom") or "1")
-        s = float(seg.get("start_bp") or seg.get("start_cm") or 0.0)
-        e = float(seg.get("end_bp") or seg.get("end_cm") or 0.0)
-        cm = float(seg.get("cm") or max(0.0, e - s))
+        chrom = normalize_chrom_id(seg.get("chr") or seg.get("chrom") or "1")
+        has_bp = seg.get("start_bp") is not None and seg.get("end_bp") is not None
+        has_cm = seg.get("start_cm") is not None and seg.get("end_cm") is not None
+        if has_bp:
+            unit = "bp"
+            s = float(seg["start_bp"])
+            e = float(seg["end_bp"])
+            if seg.get("cm") is None:
+                raise ValueError(f"BP-coordinate segment on chr {chrom} is missing required 'cm' field")
+            cm = float(seg["cm"])
+        elif has_cm:
+            unit = "cm"
+            s = float(seg["start_cm"])
+            e = float(seg["end_cm"])
+            cm = float(seg["cm"]) if seg.get("cm") is not None else max(0.0, e - s)
+        else:
+            continue
+        if chrom in chr_unit and chr_unit[chrom] != unit:
+            raise ValueError(f"Mixed coordinate units ({chr_unit[chrom]} vs {unit}) on chromosome {chrom}")
+        chr_unit[chrom] = unit
         kit = str(seg.get("kit") or "desc")
-        if e > s:
+        if e > s and cm >= 0.0:
             by_chr.setdefault(chrom, []).append((s, e, cm, kit))
 
     merged_segs: list[dict[str, Any]] = []

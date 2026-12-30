@@ -7,7 +7,8 @@ for arg in "$@"; do
   case "$arg" in
     --release) MODE="release" ;;
     --deps) MODE="deps" ;;
-    *) echo "usage: $0 [--release|--deps]" >&2; exit 2 ;;
+    --audit) MODE="audit" ;;
+    *) echo "usage: $0 [--release|--deps|--audit]" >&2; exit 2 ;;
   esac
 done
 if [ "${GATE_RELEASE:-0}" = "1" ]; then
@@ -41,16 +42,25 @@ if fixable or adverse:
 PY
 }
 
+if [ "$MODE" = "audit" ]; then
+  run_fix_aware_audit
+  exit 0
+fi
+
 if [ "$MODE" = "deps" ]; then
   uvx uv-outdated
   run_fix_aware_audit
   exit 0
 fi
 
-uv run --extra dev ruff check scripts tests
-uv run --extra dev pyright
-uv run --extra dev python scripts/sync_release_surfaces.py --check
-PYTHONDONTWRITEBYTECODE=1 uv run --extra dev pytest -v --durations=10
+uv run --frozen --extra dev ruff check scripts tests
+uv run --frozen --extra dev ruff format --check scripts tests
+uv run --frozen --extra dev pyright
+uv run --frozen --extra dev python scripts/sync_release_surfaces.py --check
+if command -v claude >/dev/null 2>&1; then
+  claude plugin validate .
+fi
+PYTHONDONTWRITEBYTECODE=1 uv run --frozen --extra dev pytest -v --durations=10
 
 lock_changed=0
 if ! git diff --quiet HEAD -- uv.lock pyproject.toml 2>/dev/null; then

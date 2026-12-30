@@ -1,18 +1,18 @@
 # Global Regional Research Hub (`references/regions/INDEX.md`)
 
-Use this two-level routing table to jump straight to the exact regional archive guide, naming system (`scripts/match_score.py --system`), and calendar rule (`scripts/gedcom_tool.py calendar`) for any ancestor in the world.
+Use this two-level routing table to jump straight to the exact regional archive guide, naming system (`scripts/match_score.py normalize|score|rank --system`), and calendar rule (`scripts/gedcom_tool.py calendar`) for any ancestor in the world.
 
 | Region / Jurisdiction | Primary Guide | Naming System | Calendar / Script Notes | Top Open Free Starting Portals |
 |---|---|---|---|---|
 | **United States & Canada** | `references/north-america.md` | `auto` / `french` (Quebec) | Gregorian; 1950 US Census open | NARA, FamilySearch FTS, Chronicling America, Reclaim The Records, LAC, BAnQ |
 | **UK & Ireland** | `references/uk-ireland.md` | `scottish_irish` / `auto` | Julian until 1752-09-02; Secretary Hand (1500-1700) | FreeBMD, FreeREG, FreeCEN, GRO, TNA UK, ScotlandsPeople, IrishGenealogy.ie, NLI |
 | **France** | `references/western-northern-europe.md` | `french` (`dit` names) | French Republican (1792-1805) <-> Gregorian (`calendar --to french-republican` / `gregorian`) | *Archives Départementales*, INSEE MatchID (`deces.matchid.io`), BnF Gallica (IIIF) |
-| **Germany, Austria & Switzerland** | `references/western-northern-europe.md` | `germanic` | Kurrent/Sütterlin script; GOV historical hierarchy | Matricula Online, GOV (`gov.genealogy.net`), BSB Munich (IIIF), ONB (IIIF), e-codices |
+| **Germany, Austria & Switzerland** | `references/western-northern-europe.md`, `references/germans-mennonites-diaspora.md` | `germanic` | Kurrent/Sütterlin script; GOV historical hierarchy | Matricula Online, GOV (`gov.genealogy.net`), BSB Munich (IIIF), ONB (IIIF), e-codices |
 | **Italy, Spain & Portugal** | `references/western-northern-europe.md` | `hispanic` / `auto` | Ecclesiastical Latin registers; double surnames (Iberia) | Portale Antenati, PARES, Tombo.pt, Vatican Library (IIIF) |
 | **Netherlands & Belgium** | `references/western-northern-europe.md` | `dutch` (`van`/`de`) | Civil registration from 1811 | Open Archives (`openarch.nl`), WieWasWie, Delpher SRU |
 | **Scandinavia & Finland** | `references/western-northern-europe.md` | `nordic` (patronymics) | Parish & household exam books (*husförhörslängder*) | Riksarkivet (Sweden), Digitalarkivet (Norway), Arkivalieronline (DK), HisKi/Astia (FI) |
 | **Czechia, Slovakia & Hungary** | `references/western-northern-europe.md` | `slavic` / `germanic` | Latin/German/Czech/Hungarian parish books | ActaPublica, SOA Třeboň DigiArchiv, SOA Praha, Hungaricana |
-| **Russia & Russian Empire** | `references/modern-archives.md`, `references/russia-records-access.md`, `references/saint-petersburg-leningrad.md` | `slavic` | Julian until 1918-01-31 (+12d 1800s, +13d 1900s); Cyrillic numerals | Yandex Archive, Pamyat Naroda, GWAR, Goskatalog, Regional AIS |
+| **Russia & Russian Empire** | `references/modern-archives.md`, `references/russia-records-access.md`, `references/saint-petersburg-leningrad.md`, `references/germans-mennonites-diaspora.md` | `slavic` | Julian until 1918-01-31 (+12d 1800s, +13d 1900s); Cyrillic numerals | Yandex Archive, Pamyat Naroda, GWAR, Goskatalog, Regional AIS |
 | **Ukraine** | `references/uaroots.md` | `slavic` | Julian / Gregorian; Polish/Russian/Ukrainian records | UaRoots, FamilySearch DGS, TsDIAL, regional archives |
 | **Lithuania & Belarus** | `references/lithuania-belarus.md` | `slavic` | Catholic (Latin/Polish) + Orthodox (Russian) | LVIA, NIAB, EAIS, Radzima |
 | **Poland, Galicia & Bukovina** | `references/galicia-bukovina-poland.md` | `slavic` / `ashkenazi` | Habsburg house numbers & land cadastres | Szukaj w Archiwach, Geneteka, JRI-Poland, AGAD, Polona (IIIF) |

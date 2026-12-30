@@ -28,7 +28,7 @@ Our synthetic family remembers Petr Ivanovich Vetrov from Sosnovka. The 1892 par
 
 Searching the handwriting transcripts for `Ветров` finds the pre-reform spelling `Вѣтровъ`. Folio 14 fits both the village and patronymic (`Ivanovich` = son of Ivan). Folio 15 lists different parents and a different birthday, so it stays separate and is logged as a rejected match.
 
-In [sample_family.ged](../tests/fixtures/sample_family.ged), replace Petr's approximate birth year with the recorded date (`@I1@`) and attach the full archival citation:
+This illustrates how [sample_family.ged](../tests/fixtures/sample_family.ged) updates Petr's approximate birth year (`@I1@`) to the verified parish date with its archival citation (the fixture already reflects the post-diff verified state):
 
 ```diff
  1 BIRT

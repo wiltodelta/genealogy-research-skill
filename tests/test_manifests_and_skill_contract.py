@@ -34,7 +34,7 @@ def _pyproject_version() -> str:
 def test_skill_frontmatter_and_line_budget() -> None:
     fm, _ = _read_skill_frontmatter()
     lines = (ROOT / "SKILL.md").read_text(encoding="utf-8").splitlines()
-    assert len(lines) < 500, f"SKILL.md exceeds 500-line progressive-disclosure budget ({len(lines)} lines)"
+    assert len(lines) < 300, f"SKILL.md exceeds 300-line progressive-disclosure budget ({len(lines)} lines)"
     assert re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}[a-z0-9]", fm["name"])
     assert 20 <= len(fm["description"]) <= 1024
     assert len(fm.get("compatibility", "")) <= 500
@@ -81,11 +81,12 @@ def test_all_harness_manifests_agree_on_name_version_and_paths() -> None:
 def test_every_script_and_reference_is_documented_in_skill_md() -> None:
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     for py_file in sorted((ROOT / "scripts").glob("*.py")):
-        if py_file.name == "__init__.py":
+        if py_file.name.startswith("_"):
             continue
         assert f"scripts/{py_file.name}" in skill_text, f"Undocumented script in SKILL.md: {py_file.name}"
-    for ref_file in sorted((ROOT / "references").glob("*.md")):
-        assert f"references/{ref_file.name}" in skill_text, f"Undocumented reference in SKILL.md: {ref_file.name}"
+    for ref_file in sorted((ROOT / "references").rglob("*.md")):
+        rel = ref_file.relative_to(ROOT).as_posix()
+        assert rel in skill_text, f"Undocumented reference in SKILL.md: {rel}"
 
 
 def test_icon_is_self_contained_svg_and_no_dynamic_exec_in_scripts() -> None:
@@ -114,6 +115,19 @@ def test_release_surfaces_sync_and_website_contract() -> None:
     meta = load_release_meta(ROOT)
     assert meta["version"] == _pyproject_version()
     assert extract_changelog_section(meta["version"], ROOT)
+    try:
+        extract_changelog_section("99.99.99", ROOT)
+        raise AssertionError("Expected ValueError for missing changelog version")
+    except ValueError:
+        pass
+
+    from scripts.gedcom_tool import verify_restoration_manifest
+
+    rest_check = verify_restoration_manifest(
+        ROOT / "examples" / "darwin_wedgwood" / "restoration_manifest.json",
+        archive_root=ROOT / "examples" / "darwin_wedgwood",
+    )
+    assert rest_check["valid"] is True, rest_check["errors"]
 
     bad_jargon = {
         "intro": "Run the CLI right now.",

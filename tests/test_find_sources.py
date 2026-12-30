@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from scripts.find_sources import REFERENCES, parse_catalogue, search_sources
+import pytest
+
+from scripts.find_sources import REFERENCES, REGIONS, main, parse_catalogue, search_sources
 
 
 def test_seed_sources_parses_and_filters_by_region_and_record() -> None:
     catalog = (REFERENCES / "seed-sources.md").read_text(encoding="utf-8")
     rows = parse_catalogue(catalog)
-    assert len(rows) >= 75
+    assert len(rows) >= 100
 
     ua_parish = search_sources(rows, regions=["ukraine"], record="parish", year=1895)
     assert ua_parish
@@ -16,8 +18,13 @@ def test_seed_sources_parses_and_filters_by_region_and_record() -> None:
     yandex = search_sources(rows, terms=["yandex", "archive"])
     assert any("yandex.ru/archive" in r.url for r in yandex)
 
-    for region in ("dna", "baltics", "caucasus", "central-asia", "belarus"):
-        assert search_sources(rows, regions=[region]), f"Expected sources for {region}"
+    # Every single declared --region in REGIONS must return at least 1 lead
+    for region in REGIONS:
+        assert search_sources(rows, regions=[region]), f"Expected sources for --region {region}"
+
+    # Open-ended '1970-present' range prioritizes recent years
+    fr_hits = search_sources(rows, regions=["western-europe"], year=2010)
+    assert any("matchid.io" in r.url for r in fr_hits[:3])
 
     # Cross-regional military portals must surface under --region russia --record military
     ru_mil = search_sources(rows, regions=["russia"], record="military")
@@ -27,3 +34,7 @@ def test_seed_sources_parses_and_filters_by_region_and_record() -> None:
     # Cyrillic regional queries must match regional Russian archives
     assert any("arsvo.ru" in r.url for r in search_sources(rows, terms=["воронеж"]))
     assert any("arsvo.ru" in r.url for r in search_sources(rows, terms=["гаво"]))
+
+    # Non-positive --limit is rejected
+    with pytest.raises(SystemExit):
+        main(["--region", "russia", "--limit", "0"])

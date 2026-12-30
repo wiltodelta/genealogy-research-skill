@@ -31,11 +31,11 @@ inbox/
 research_log.json
 updates_log.json
 media-manifest.json
-!tests/fixtures/**
 *.bak
 *.before-patch.*
 *.gramps.xml
 media_manifest.json
 restoration_manifest.json
 frontier_state.json
+!tests/fixtures/**
 !examples/**

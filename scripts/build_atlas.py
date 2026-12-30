@@ -23,10 +23,16 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 if __package__:
-    from . import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio, normalize_xref, strip_dot_slash_prefix
+    from . import (
+        RESTORATION_BLOCKED_CATEGORIES,
+        atomic_write_bytes,
+        configure_utf8_stdio,
+        normalize_archive_rel_path,
+        normalize_xref,
+    )
     from .gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -40,7 +46,13 @@ if __package__:
     )
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import RESTORATION_BLOCKED_CATEGORIES, configure_utf8_stdio, normalize_xref, strip_dot_slash_prefix
+    from scripts import (
+        RESTORATION_BLOCKED_CATEGORIES,
+        atomic_write_bytes,
+        configure_utf8_stdio,
+        normalize_archive_rel_path,
+        normalize_xref,
+    )
     from scripts.gedcom_tool import (
         GedcomDocument,
         GedcomNode,
@@ -168,7 +180,7 @@ def _extract_person_media(
         else:
             src = _child_value(node, "FILE")
             title = _child_value(node, "TITL")
-        src = strip_dot_slash_prefix(src)
+        src = normalize_archive_rel_path(src)
         if src and src not in seen:
             seen.add(src)
             media.append(
@@ -197,13 +209,13 @@ def build_restorations_map(
             continue
         if str(entry.get("category") or "") in RESTORATION_BLOCKED_CATEGORIES:
             continue
-        src = strip_dot_slash_prefix(str(entry.get("source_rel_path") or ""))
+        src = normalize_archive_rel_path(str(entry.get("source_rel_path") or ""))
         if not src or src in blocked:
             continue
         rec: dict[str, str] = {}
         rest = entry.get("restored")
         if isinstance(rest, dict) and rest.get("rel_path"):
-            rec["restored_src"] = strip_dot_slash_prefix(str(rest["rel_path"]))
+            rec["restored_src"] = normalize_archive_rel_path(str(rest["rel_path"]))
             provenance_tokens = (
                 str(rest.get("method") or ""),
                 str(entry.get("model") or ""),
@@ -215,7 +227,7 @@ def build_restorations_map(
             rec["restored_mode"] = "baseline" if is_deterministic else "ai"
         col = entry.get("colorized")
         if isinstance(col, dict) and col.get("rel_path"):
-            rec["colorized_src"] = strip_dot_slash_prefix(str(col["rel_path"]))
+            rec["colorized_src"] = normalize_archive_rel_path(str(col["rel_path"]))
         if rec:
             mapping[src] = rec
     return mapping
@@ -277,7 +289,7 @@ def build_atlas_data(
     for obje in doc.records_by_tag("OBJE"):
         if obje.xref:
             obje_by_xref[obje.xref] = {
-                "src": strip_dot_slash_prefix(_child_value(obje, "FILE")),
+                "src": normalize_archive_rel_path(_child_value(obje, "FILE")),
                 "title": _child_value(obje, "TITL"),
             }
 
@@ -390,10 +402,10 @@ def build_atlas_data(
                     timeline.append(
                         {
                             "year": extract_year(ev_date),
-                            "date": ev_date,
+                            "date": _redact_text(ev_date, redaction_pattern),
                             "person_id": xref,
                             "person_name": name,
-                            "category": ev_type or child.tag,
+                            "category": _redact_text(ev_type or child.tag, redaction_pattern),
                             "place": _redact_text(ev_place, redaction_pattern),
                             "detail": _redact_text((child.value + " " + ev_note).strip(), redaction_pattern),
                         }
@@ -437,7 +449,7 @@ def build_atlas_data(
             "title": str(u.get("title") or "Update"),
             "summary": str(u.get("summary") or ""),
         }
-        media_src = strip_dot_slash_prefix(str(u.get("media_src") or ""))
+        media_src = normalize_archive_rel_path(str(u.get("media_src") or ""))
         if media_src and media_src not in living_media_paths:
             safe_entry["media_src"] = media_src
         safe_updates.append(safe_entry)
@@ -445,12 +457,20 @@ def build_atlas_data(
     places_list: list[dict[str, Any]] = []
     for place_name, count in sorted(place_counts.items()):
         coord = places_coords.get(place_name, {})
+        raw_lat = coord.get("lat") if isinstance(coord, dict) else None
+        raw_lon = coord.get("lon") if isinstance(coord, dict) else None
+        if _is_finite_coord(raw_lat) and _is_finite_coord(raw_lon):
+            lat_val: float | None = float(raw_lat)
+            lon_val: float | None = float(raw_lon)
+        else:
+            lat_val = None
+            lon_val = None
         places_list.append(
             {
                 "name": place_name,
                 "count": count,
-                "lat": coord.get("lat"),
-                "lon": coord.get("lon"),
+                "lat": lat_val,
+                "lon": lon_val,
             }
         )
 
@@ -493,9 +513,13 @@ def _load_world_polygons_cached(asset_path_str: str) -> tuple[dict[str, Any], ..
     return tuple(records) if isinstance(records, list) else ()
 
 
+def _is_finite_coord(val: Any) -> TypeGuard[int | float]:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+
+
 def _load_map_viewport_and_polygons(places: list[dict[str, Any]]) -> tuple[list[float] | None, list[dict[str, Any]]]:
     """Compute the canonical cos(midLat) aspect-locked map viewport and slice intersecting Natural Earth polygons."""
-    geocoded = [p for p in places if isinstance(p.get("lat"), (int, float)) and isinstance(p.get("lon"), (int, float))]
+    geocoded = [p for p in places if _is_finite_coord(p.get("lat")) and _is_finite_coord(p.get("lon"))]
     if not geocoded:
         return None, []
     lats = [float(p["lat"]) for p in geocoded]
@@ -533,6 +557,25 @@ def _load_map_viewport_and_polygons(places: list[dict[str, Any]]) -> tuple[list[
 _RAW_SNP_LEAK_RE = re.compile(r"\brs\d{5,}\b", re.IGNORECASE)
 
 
+_ATLAS_JSON_RE = re.compile(
+    r'<script[^>]*\bid=["\']atlas-data["\'][^>]*>(.*?)</script>',
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _iter_json_strings(obj: Any) -> Any:
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(k, str):
+                yield k
+            yield from _iter_json_strings(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _iter_json_strings(item)
+
+
 def verify_atlas_isolation(
     html_text: str,
     forbidden_tokens: list[str],
@@ -540,28 +583,65 @@ def verify_atlas_isolation(
     check_raw_snp_leakage: bool = True,
 ) -> list[str]:
     """Return any forbidden private/living tokens or raw SNP rsIDs that leaked into rendered atlas HTML."""
-    lowered = html_text.casefold()
+    surfaces = [html_text]
+    m_json = _ATLAS_JSON_RE.search(html_text)
+    if m_json:
+        try:
+            parsed_payload = json.loads(m_json.group(1))
+            surfaces.append("\n".join(_iter_json_strings(parsed_payload)))
+        except ValueError:
+            pass
+    lowered_surfaces = [s.casefold() for s in surfaces]
     leaks: list[str] = []
     for tok in forbidden_tokens:
         if not tok:
             continue
         tok_cf = tok.casefold()
-        if tok_cf not in lowered:
+        if not any(tok_cf in s for s in lowered_surfaces):
             continue
-        if re.search(r"(?<!\w)" + re.escape(tok_cf) + r"(?!\w)", lowered):
+        pat = re.compile(r"(?<!\w)" + re.escape(tok_cf) + r"(?!\w)")
+        if any(pat.search(s) for s in lowered_surfaces):
             leaks.append(tok)
-    if check_raw_snp_leakage and _RAW_SNP_LEAK_RE.search(html_text):
+    if check_raw_snp_leakage and any(_RAW_SNP_LEAK_RE.search(s) for s in surfaces):
         leaks.append("RAW_SNP_RSID_COORDINATE_LEAK")
     return leaks
+
+
+_NAV_TABS: dict[str, tuple[tuple[str, str], ...]] = {
+    "en": (
+        ("tree", "Family Tree"),
+        ("gallery", "Photo Gallery"),
+        ("directory", "Directory"),
+        ("map", "Place Map"),
+        ("timeline", "Timeline"),
+        ("updates", "Updates"),
+    ),
+    "ru": (
+        ("tree", "Древо"),
+        ("gallery", "Фотогалерея"),
+        ("directory", "Справочник"),
+        ("map", "Карта мест"),
+        ("timeline", "Хронология"),
+        ("updates", "Обновления"),
+    ),
+}
 
 
 def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas") -> str:
     """Render standalone single-file HTML atlas using safe DOM APIs (zero innerHTML with user data)."""
     payload = (
-        json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        json.dumps(data, ensure_ascii=False, allow_nan=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
     )
     safe_title = html.escape(title)
     page_lang = "ru" if data.get("lang") == "ru" else "en"
+    active_attr = ' class="active"'
+    nav_buttons = "\n".join(
+        f'  <button{active_attr if idx == 0 else ""} data-tab="{tab_id}">{html.escape(tab_lbl)}</button>'
+        for idx, (tab_id, tab_lbl) in enumerate(_NAV_TABS[page_lang])
+    )
     return f"""<!DOCTYPE html>
 <html lang="{page_lang}">
 <head>
@@ -781,12 +861,7 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   <p id="summary-line"></p>
 </header>
 <nav>
-  <button class="active" data-tab="tree">Family Tree</button>
-  <button data-tab="gallery">Photo Gallery</button>
-  <button data-tab="directory">Directory</button>
-  <button data-tab="map">Place Map</button>
-  <button data-tab="timeline">Timeline</button>
-  <button data-tab="updates">Updates</button>
+{nav_buttons}
 </nav>
 <main>
   <section id="panel-tree" class="panel active">
@@ -876,7 +951,9 @@ const UI_STRINGS = DATA.lang === "ru"
       badgeBoth: "ЧБ · Цвет",
       badgeRestored: "ЧБ",
       badgeColor: "Цвет",
-      disclaimer: "Реставрированная копия — канонический оригинал сохранён и доступен по клику."
+      disclaimer: "Реставрированная копия — канонический оригинал сохранён и доступен по клику.",
+      sourcesHeading: "Источники и архивы",
+      notesHeading: "Заметки"
     }}
   : {{
       original: "Original",
@@ -885,7 +962,9 @@ const UI_STRINGS = DATA.lang === "ru"
       badgeBoth: "Restored · Color",
       badgeRestored: "Restored",
       badgeColor: "Color",
-      disclaimer: "Restored derivative - canonical original is preserved and accessible on click."
+      disclaimer: "Restored derivative - canonical original is preserved and accessible on click.",
+      sourcesHeading: "Primary & Archival Sources",
+      notesHeading: "Notes"
     }};
 let FOCUSED_ID = null;
 
@@ -1478,14 +1557,17 @@ function renderDossier(pid) {{
     panel.appendChild(sec);
   }}
 
-  if (p.sources && p.sources.length) {{
+  const appendDossierList = (heading, items) => {{
+    if (!items || !items.length) return;
     const sec = el("div", "dossier-section");
-    sec.appendChild(el("h3", "", `Primary & Archival Sources (${{p.sources.length}})`));
+    sec.appendChild(el("h3", "", `${{heading}} (${{items.length}})`));
     const list = el("ul", "dossier-sources");
-    p.sources.forEach(s => list.appendChild(el("li", "", s)));
+    items.forEach(item => list.appendChild(el("li", "", item)));
     sec.appendChild(list);
     panel.appendChild(sec);
-  }}
+  }};
+  appendDossierList(UI_STRINGS.sourcesHeading, p.sources);
+  appendDossierList(UI_STRINGS.notesHeading, p.notes);
 }}
 
 function selectPerson(pid, centerOnNode = false) {{
@@ -1536,10 +1618,12 @@ treeViewport.addEventListener("pointermove", e => {{
   treeTy = dragState.ty + (e.clientY - dragState.y);
   applyTreeTransform();
 }});
-treeViewport.addEventListener("pointerup", () => {{
+const endDrag = () => {{
   dragState = null;
   treeViewport.classList.remove("dragging");
-}});
+}};
+treeViewport.addEventListener("pointerup", endDrag);
+treeViewport.addEventListener("pointercancel", endDrag);
 treeViewport.addEventListener("wheel", e => {{
   e.preventDefault();
   const rect = treeViewport.getBoundingClientRect();
@@ -1595,7 +1679,12 @@ function renderPeople(filterText = "") {{
   const root = document.getElementById("people-list");
   root.textContent = "";
   DATA.people
-    .filter(p => !q || p.name.toLowerCase().includes(q) || (p.birth_place || "").toLowerCase().includes(q))
+    .filter(
+      p => !q
+        || p.name.toLowerCase().includes(q)
+        || (p.birth_place || "").toLowerCase().includes(q)
+        || (p.death_place || "").toLowerCase().includes(q)
+    )
     .forEach(p => {{
       const card = el("div", p.id === FOCUSED_ID ? "card highlight" : "card");
       card.id = "person-" + p.id;
@@ -2088,7 +2177,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        if args.edition.casefold() in {"public", "shared"} and args.include_living:
+        if args.include_living and args.edition.casefold() != "private":
             raise ValueError(
                 f"Cannot combine --edition {args.edition} with --include-living "
                 "(use --edition private for local unredacted builds)"
@@ -2142,8 +2231,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"Privacy isolation check failed ({len(leaks)} forbidden token(s) detected; omitted from logs)"
                 )
 
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(html_text, encoding="utf-8")
+        atomic_write_bytes(args.out, html_text.encode("utf-8"))
         if args.copy_media_from is not None:
             copied = _copy_referenced_media_for_share_site(data, args.copy_media_from, args.out.parent)
             log.info("Copied %s referenced media/derivative files for share site", copied)

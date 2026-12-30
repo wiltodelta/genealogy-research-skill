@@ -7,7 +7,7 @@ Act as a principal software engineer and archival genealogy methodologist mainta
 
 ## Project-specific rules
 
-- **Zero personal data:** Never commit real family names, dates, GEDCOM files, DNA exports, or personal scans. All examples, evals, and tests run strictly on synthetic fixtures under `tests/fixtures/`.
+- **Zero private personal data:** Never commit real private family names, living-person details, personal GEDCOM files, DNA exports, or personal scans. All tests and evals run strictly on synthetic fixtures under `tests/fixtures/`; public showcases under `examples/` use verified public-domain historical data only.
 - **Verification gate:** Run `bash scripts/maintain.sh` bare before every commit, and `claude plugin validate .` whenever `.claude-plugin/` or `SKILL.md` changes.
 - **Line endings:** Keep `.pem` certificates and `.sh` scripts with LF line endings (`.gitattributes`).
 - **Single source of truth for releases:** Edit `release-meta.json` (version, descriptions, URLs, prompts, keywords, GitHub topics) and run `python3 scripts/sync_release_surfaces.py --write --rebuild-demos` so all 5 plugin manifests, `pyproject.toml`, `scripts/__init__.py`, `SKILL.md`, and `examples/darwin_wedgwood/demo/` stay synchronized. `bash scripts/maintain.sh` enforces `--check`.

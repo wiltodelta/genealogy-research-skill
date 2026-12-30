@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Universal IIIF Presentation (v2/v3) manifest parser and Image API URL builder/downloader.
 
-Supports 10+ major national libraries and archival portals that publish IIIF manifests:
+Supports 12 major national libraries and archival portals that publish IIIF manifests:
 BnF Gallica, Library of Congress, Vatican Library, Bodleian, British Library, Europeana,
-DPLA, e-codices, Austrian National Library (ONB), BSB Munich, Polona, Swedish Riksarkivet.
+e-codices, Austrian National Library (ONB), BSB Munich, Polona, Swedish Riksarkivet,
+and Norwegian Digitalarkivet.
 
 Zero external dependencies (Python 3.11+ stdlib only).
 """
@@ -11,24 +12,25 @@ Zero external dependencies (Python 3.11+ stdlib only).
 from __future__ import annotations
 
 import argparse
-import ipaddress
 import json
 import logging
 import re
-import socket
 import sys
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import __version__, configure_utf8_stdio
+    from . import __version__, atomic_write_bytes, configure_utf8_stdio
+    from ._http import HttpFetchError, build_safe_opener, http_get_bytes
+    from ._http import validate_public_http_url as _validate_public_http_url
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from scripts import __version__, configure_utf8_stdio
+    from scripts import __version__, atomic_write_bytes, configure_utf8_stdio
+    from scripts._http import HttpFetchError, build_safe_opener, http_get_bytes
+    from scripts._http import validate_public_http_url as _validate_public_http_url
 
 log = logging.getLogger(__name__)
 
@@ -39,49 +41,12 @@ MAX_IMAGE_BYTES = 100 * 1024 * 1024
 
 def validate_public_http_url(url: str) -> None:
     """Block non-HTTP(S) schemes and private/loopback/link-local/reserved destinations (SSRF guard)."""
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError(f"Unsupported or invalid URL: {url!r}")
-    host = parsed.hostname
-    try:
-        infos = socket.getaddrinfo(
-            host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
-        )
-    except OSError as exc:
-        raise ValueError(f"Unable to resolve host {host!r}: {exc}") from exc
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        check_ip = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped else ip
-        if (
-            not check_ip.is_global
-            or check_ip.is_private
-            or check_ip.is_loopback
-            or check_ip.is_link_local
-            or check_ip.is_multicast
-            or check_ip.is_reserved
-            or check_ip.is_unspecified
-        ):
-            raise ValueError(f"Refusing to fetch non-public destination {host!r} ({ip})")
+    _validate_public_http_url(url)
 
 
-class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
-        validate_public_http_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def _read_bounded(resp: Any, max_bytes: int) -> bytes:
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = resp.read(65536)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > max_bytes:
-            raise ValueError(f"Response exceeded safety limit of {max_bytes} bytes")
-        chunks.append(chunk)
-    return b"".join(chunks)
+def _public_url_validator(url: str) -> list[str]:
+    _, ips = _validate_public_http_url(url)
+    return ips
 
 
 INSTITUTION_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -102,11 +67,11 @@ INSTITUTION_PATTERNS: tuple[tuple[str, str], ...] = (
 
 def detect_institution(url: str) -> str:
     """Identify the archival institution from an IIIF manifest or image service URL."""
-    host = urllib.parse.urlparse(url).netloc.lower()
+    hostname = (urllib.parse.urlparse(url).hostname or "").lower()
     for domain, label in INSTITUTION_PATTERNS:
-        if domain in host:
+        if hostname == domain or hostname.endswith("." + domain):
             return label
-    return host or "unknown"
+    return hostname or "unknown"
 
 
 def _extract_lang_text(val: Any) -> str:
@@ -138,12 +103,12 @@ def _extract_service_url(body: dict[str, Any]) -> tuple[str | None, int]:
         service = service[0]
     if isinstance(service, dict):
         svc_id = service.get("@id") or service.get("id")
-        if isinstance(svc_id, str) and svc_id.startswith("http"):
+        if isinstance(svc_id, str) and svc_id.startswith(("http://", "https://")):
             svc_type = str(service.get("type") or service.get("@context") or "")
             ver = 3 if ("ImageService3" in svc_type or "/image/3" in svc_type) else 2
             return (svc_id.rstrip("/"), ver)
     direct = body.get("@id") or body.get("id")
-    if isinstance(direct, str) and direct.startswith("http"):
+    if isinstance(direct, str) and direct.startswith(("http://", "https://")):
         return (direct, 0)
     return (None, 0)
 
@@ -194,10 +159,10 @@ def parse_iiif_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
             c_label = _extract_lang_text(canvas.get("label")) or f"Canvas {idx}"
             svc_url: str | None = None
             img_api_ver = 0
-            for apage in canvas.get("items", []):
+            for apage in canvas.get("items") or []:
                 if not isinstance(apage, dict):
                     continue
-                for anno in apage.get("items", []):
+                for anno in apage.get("items") or []:
                     body = anno.get("body") if isinstance(anno, dict) else None
                     if isinstance(body, list) and body:
                         body = body[0]
@@ -228,7 +193,7 @@ def parse_iiif_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
             c_label = _extract_lang_text(canvas.get("label")) or f"Canvas {idx}"
             svc_url = None
             img_api_ver = 0
-            for img in canvas.get("images", []):
+            for img in canvas.get("images") or []:
                 res = img.get("resource") if isinstance(img, dict) else None
                 if isinstance(res, dict):
                     svc_url, img_api_ver = _extract_service_url(res)
@@ -277,16 +242,27 @@ def build_image_url(
 
 def _safe_filename(index: int, label: str, fmt: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", label).strip("_")[:48] or "page"
-    return f"{index:04d}_{slug}.{fmt}"
+    safe_fmt = re.sub(r"[^A-Za-z0-9]+", "", fmt).lower() or "jpg"
+    return f"{index:04d}_{slug}.{safe_fmt}"
 
 
 def fetch_json(url: str, *, timeout: float = 20.0) -> dict[str, Any]:
-    """Fetch a JSON document from a public remote URL with SSRF guard and bounded read."""
-    validate_public_http_url(url)
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
-    req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT, "Accept": "application/json"})
-    with opener.open(req, timeout=timeout) as resp:
-        return json.loads(_read_bounded(resp, MAX_MANIFEST_BYTES).decode("utf-8"))
+    """Fetch a JSON document from a public remote URL with DNS-pinned SSRF guard and bounded read."""
+    body, _status, _ctype = http_get_bytes(
+        url,
+        headers={"User-Agent": DEFAULT_USER_AGENT, "Accept": "application/json"},
+        timeout=timeout,
+        max_bytes=MAX_MANIFEST_BYTES,
+        label="IIIF manifest",
+        retries=3,
+        validator=_public_url_validator,
+        disable_proxies=True,
+        pin_public_ips=True,
+    )
+    data = json.loads(body.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"IIIF manifest must be a JSON object: {url!r}")
+    return data
 
 
 def download_canvases(
@@ -306,8 +282,15 @@ def download_canvases(
         c for c in parsed["canvases"] if c["service_url"] and c["index"] >= start and (end is None or c["index"] <= end)
     ]
     planned: list[dict[str, Any]] = []
+    opener = None
+    pinned_ips: dict[str, str] | None = None
     if not dry_run:
         out_dir.mkdir(parents=True, exist_ok=True)
+        opener, pinned_ips = build_safe_opener(
+            validator=_public_url_validator,
+            disable_proxies=True,
+            pin_public_ips=True,
+        )
     for pos, canvas in enumerate(selected):
         url = build_image_url(
             canvas["service_url"],
@@ -321,14 +304,21 @@ def download_canvases(
         if not dry_run:
             if pos > 0 and delay_sec > 0:
                 time.sleep(delay_sec)
-            validate_public_http_url(url)
-            opener = urllib.request.build_opener(_SafeRedirectHandler())
-            req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
-            with opener.open(req, timeout=30.0) as resp:
-                ctype = str(resp.headers.get("Content-Type") or "").lower()
-                if ctype.startswith(("text/html", "application/json")):
-                    raise ValueError(f"Expected image content-type from {url}, got {ctype!r}")
-                dest.write_bytes(_read_bounded(resp, MAX_IMAGE_BYTES))
+            body, _status, _ctype = http_get_bytes(
+                url,
+                headers={"User-Agent": DEFAULT_USER_AGENT},
+                timeout=30.0,
+                max_bytes=MAX_IMAGE_BYTES,
+                label=f"IIIF canvas {canvas['index']}",
+                retries=3,
+                validator=_public_url_validator,
+                disable_proxies=True,
+                pin_public_ips=True,
+                opener=opener,
+                pinned_ips=pinned_ips,
+                expect_image=True,
+            )
+            atomic_write_bytes(dest, body)
             item["downloaded"] = True
             log.info("Downloaded canvas %s -> %s", canvas["index"], dest)
         planned.append(item)
@@ -342,11 +332,11 @@ def download_canvases(
 
 
 def _load_manifest_input(source: str) -> dict[str, Any]:
+    if source.startswith(("http://", "https://")):
+        return fetch_json(source)
     path = Path(source)
     if path.is_file():
         return json.loads(path.read_text(encoding="utf-8"))
-    if source.startswith(("http://", "https://")):
-        return fetch_json(source)
     raise ValueError(f"Manifest source must be an existing JSON file or http(s) URL: {source}")
 
 
@@ -410,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         sys.stdout.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
         return 0
-    except (OSError, ValueError, json.JSONDecodeError, urllib.error.URLError) as exc:
+    except (OSError, ValueError, HttpFetchError, json.JSONDecodeError, urllib.error.URLError) as exc:
         log.error("iiif_fetch failed: %s", exc)
         return 2
 

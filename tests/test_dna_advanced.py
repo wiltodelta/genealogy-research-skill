@@ -307,3 +307,26 @@ def test_crest_2nd_degree_ersa_pileup_druid_haproh_helgason_and_npe_priors() -> 
     urban = npe_divergence_probability(10, stratum="urban_19c_low_ses")
     mtdna = npe_divergence_probability(10, lineage="mtdna")
     assert urban["divergence_probability"] > rural["divergence_probability"] > mtdna["divergence_probability"]
+
+    # Regression guards: DRUID units, X-DNA 'U'/lowercase/cycle, Leiden zero-weight, trials<=0
+    import pytest
+
+    with pytest.raises(ValueError, match="missing required 'cm'"):
+        aggregate_ancestor_ibd_druid([{"chr": "1", "start_bp": 10_000_000, "end_bp": 20_000_000}])
+    with pytest.raises(ValueError, match="Mixed coordinate units"):
+        aggregate_ancestor_ibd_druid(
+            [
+                {"chr": "1", "start_bp": 10_000_000, "end_bp": 20_000_000, "cm": 10.0},
+                {"chr": "1", "start_cm": 15.0, "end_cm": 25.0, "cm": 10.0},
+            ]
+        )
+    # Unknown sex 'U' and lowercase 'm' must NOT traverse paternal X-DNA edge
+    ped_u = {"R": ("F", "M", "U"), "F": (None, None, "M"), "M": (None, None, "F")}
+    assert [a["id"] for a in xdna_eligible_ancestors(ped_u, "R")["ancestors"]] == ["M"]
+    ped_low = {"R": ("F", "M", "male"), "F": (None, None, "M"), "M": (None, None, "F")}
+    assert [a["id"] for a in xdna_eligible_ancestors(ped_low, "R")["ancestors"]] == ["M"]
+    with pytest.raises(ValueError, match="cycle"):
+        xdna_eligible_ancestors({"A": (None, "B", "F"), "B": (None, "A", "F")}, "A")
+    assert leiden_cluster_icw([("A", "B", 0.0)], min_cm=0.0)["modularity"] == 0.0
+    with pytest.raises(ValueError, match="trials"):
+        banyan_score_hypotheses({"h": {"A": (None, None)}}, "A", {"A": 0.0}, trials=0)

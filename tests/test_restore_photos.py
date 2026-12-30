@@ -32,7 +32,7 @@ def _save_array(path: Path, arr: np.ndarray) -> None:
     Image.fromarray(arr.astype(np.uint8), mode="RGB").save(path, format="PNG")
 
 
-def _make_bw_portrait(size: tuple[int, int] = (900, 900), sepia: bool = False) -> np.ndarray:
+def _make_bw_portrait(size: tuple[int, int] = (600, 800), sepia: bool = False) -> np.ndarray:
     """Create a synthetic crisp grayscale or sepia-toned portrait-like image."""
     h, w = size[1], size[0]
     yy, xx = np.mgrid[0:h, 0:w]
@@ -56,7 +56,7 @@ def _make_bw_portrait(size: tuple[int, int] = (900, 900), sepia: bool = False) -
     return np.stack([r, g, b], axis=-1)
 
 
-def _make_warm_modern_color_photo(size: tuple[int, int] = (900, 900)) -> np.ndarray:
+def _make_warm_modern_color_photo(size: tuple[int, int] = (600, 800)) -> np.ndarray:
     """Warm-palette modern color photo (warm skin + terracotta brick wall + neutral slate shirt)."""
     h, w = size[1], size[0]
     arr = np.zeros((h, w, 3), dtype=np.uint8)
@@ -73,7 +73,7 @@ def _make_warm_modern_color_photo(size: tuple[int, int] = (900, 900)) -> np.ndar
     return arr
 
 
-def _make_halftone_photo(size: tuple[int, int] = (900, 900)) -> np.ndarray:
+def _make_halftone_photo(size: tuple[int, int] = (600, 800)) -> np.ndarray:
     """Create a B&W image with a strong 45-degree periodic halftone dot screen."""
     base = _make_bw_portrait(size=size, sepia=False)[:, :, 0].astype(np.float32)
     h, w = base.shape
@@ -145,8 +145,15 @@ def _setup_synthetic_archive(tmp_path: Path) -> tuple[Path, Path]:
     return archive, manifest_path
 
 
-def test_inventory_classifies_all_seven_categories_and_degradations(tmp_path: Path) -> None:
-    archive, manifest_path = _setup_synthetic_archive(tmp_path)
+@pytest.fixture(scope="module")
+def shared_synthetic_archive(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    return _setup_synthetic_archive(tmp_path_factory.mktemp("restore_archive"))
+
+
+def test_inventory_classifies_all_seven_categories_and_degradations(
+    shared_synthetic_archive: tuple[Path, Path],
+) -> None:
+    archive, manifest_path = shared_synthetic_archive
     inv = build_inventory(archive, manifest_path)
     by_rin = {item["rin"]: item for item in inv["items"]}
 
@@ -168,8 +175,11 @@ def test_inventory_classifies_all_seven_categories_and_degradations(tmp_path: Pa
     assert {"archival_document", "artwork_or_artifact"} == set(BLOCKED_CATEGORIES)
 
 
-def test_baseline_restoration_preserves_original_and_blocks_documents(tmp_path: Path) -> None:
-    archive, manifest_path = _setup_synthetic_archive(tmp_path)
+def test_baseline_restoration_preserves_original_and_blocks_documents(
+    shared_synthetic_archive: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    archive, manifest_path = shared_synthetic_archive
     out_dir = tmp_path / "baseline_out"
     orig_path = archive / "media" / "photos" / "grandpa_sepia_1925.png"
     orig_sha = compute_sha256(orig_path)
@@ -225,8 +235,11 @@ class _FakeModels:
         )
 
 
-def test_restore_two_step_reuses_client_and_blocks_documents_in_dry_run(tmp_path: Path) -> None:
-    archive, manifest_path = _setup_synthetic_archive(tmp_path)
+def test_restore_two_step_reuses_client_and_blocks_documents_in_dry_run(
+    shared_synthetic_archive: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    archive, manifest_path = shared_synthetic_archive
     staging = tmp_path / "staging"
 
     # Hard guard: archival_document and artwork_or_artifact refused even in --dry-run
@@ -268,24 +281,35 @@ def test_restore_two_step_reuses_client_and_blocks_documents_in_dry_run(tmp_path
             {
                 "rin": "M7",
                 "category": "family_historical_photo",
-                "original_path": "media/photos/grandpa_sepia_1925.png",
+                "original_path": str(archive / "media" / "photos" / "grandpa_sepia_1925.png"),
                 "restored_path": res["processed"][0]["outputs"]["restored"]["path"],
                 "colorized_path": res["processed"][0]["outputs"]["colorized"]["path"],
             }
         ],
         tmp_path / "qa.html",
     )
-    assert "Restored (Pass 1)" in qa_html.read_text(encoding="utf-8")
+    qa_text = qa_html.read_text(encoding="utf-8")
+    assert "Restored (Pass 1)" in qa_text
+    assert "staging/restored/grandpa_sepia_1925.webp" in qa_text
+    assert str(archive) not in qa_text  # relative POSIX path instead of raw absolute OS path
 
 
-def test_promote_and_sync_cutouts_bounded_webp_and_manifest(tmp_path: Path) -> None:
-    archive, manifest_path = _setup_synthetic_archive(tmp_path)
+def test_promote_and_sync_cutouts_bounded_webp_and_manifest(
+    shared_synthetic_archive: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    import shutil
+
+    src_archive, _ = shared_synthetic_archive
+    archive = tmp_path / "archive"
+    shutil.copytree(src_archive, archive)
+    manifest_path = archive / "media_manifest.json"
     staging = tmp_path / "staging"
     restorations_path = archive / "restoration_manifest.json"
 
-    # Place oversized (2400x1800) approved restored and colorized images in staging
-    _save_array(staging / "restored" / "grandpa_sepia_1925.png", _make_bw_portrait((2400, 1800)))
-    _save_array(staging / "colorized" / "grandpa_sepia_1925.png", _make_warm_modern_color_photo((2400, 1800)))
+    # Place oversized (1800x1200) approved restored and colorized images in staging
+    _save_array(staging / "restored" / "grandpa_sepia_1925.png", _make_bw_portrait((1800, 1200)))
+    _save_array(staging / "colorized" / "grandpa_sepia_1925.png", _make_warm_modern_color_photo((1800, 1200)))
 
     # Blocked category refused on promote
     with pytest.raises(ValueError, match="blocked category"):
@@ -324,9 +348,18 @@ def test_promote_and_sync_cutouts_bounded_webp_and_manifest(tmp_path: Path) -> N
     assert max(m10["restored"]["width"], m10["restored"]["height"]) <= 512
     assert compute_sha256(archive / m10["restored"]["rel_path"]) == m10["restored"]["sha256"]
 
+    # Pixel-coordinate crop box scales proportionally when parent was downscaled from original
+    from scripts.restore_photos import _parse_crop_box
 
-def test_cli_entrypoints_inventory_and_dry_run_block(tmp_path: Path) -> None:
-    archive, manifest_path = _setup_synthetic_archive(tmp_path)
+    scaled = _parse_crop_box([600, 400, 1200, 800], width=1200, height=800, source_width=2400, source_height=1600)
+    assert scaled == (300, 200, 600, 400)
+
+
+def test_cli_entrypoints_inventory_and_dry_run_block(
+    shared_synthetic_archive: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    archive, manifest_path = shared_synthetic_archive
     out_inv = tmp_path / "inv.json"
     rc = main(["inventory", "--archive-root", str(archive), "--manifest", str(manifest_path), "--out", str(out_inv)])
     assert rc == 0

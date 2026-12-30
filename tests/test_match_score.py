@@ -197,14 +197,14 @@ def test_bmpm_language_detection_polyphyletic_prior_and_household_linkage() -> N
     assert detect_name_language("Παπαδόπουλος") == "greek"
     assert set(bmpm_phonetic_tokens("Schwartz")) & set(bmpm_phonetic_tokens("Shvarts"))
 
-    # Polyphyletic surname ("Ivanov") gets lower LLR weight than rare monophyletic surname ("Kutilin")
+    # Polyphyletic surname ("Ivanov") gets lower LLR weight than rare monophyletic surname ("Zarechnev")
     common_res = score_pair(
         {"surname": "Ivanov", "given_name": "Petr", "birth_year": 1880},
         {"surname": "Ivanov", "given_name": "Petr", "birth_year": 1880},
     )
     rare_res = score_pair(
-        {"surname": "Kutilin", "given_name": "Petr", "birth_year": 1880},
-        {"surname": "Kutilin", "given_name": "Petr", "birth_year": 1880},
+        {"surname": "Zarechnev", "given_name": "Petr", "birth_year": 1880},
+        {"surname": "Zarechnev", "given_name": "Petr", "birth_year": 1880},
     )
     assert common_res["fields"]["surname"]["polyphyletic_prior"] is True
     assert rare_res["fields"]["surname"]["polyphyletic_prior"] is False
@@ -214,12 +214,12 @@ def test_bmpm_language_detection_polyphyletic_prior_and_household_linkage() -> N
     query_hh = {
         "head": {
             "given_name": "Dmitry",
-            "surname": "Kutilin",
+            "surname": "Vetrov",
             "birth_year": 1898,
-            "birth_place": "Chizhovo",
+            "birth_place": "Sosnovka",
             "sex": "M",
         },
-        "spouse": {"given_name": "Maria", "surname": "Vakhlamova", "birth_year": 1900, "sex": "F"},
+        "spouse": {"given_name": "Maria", "surname": "Gromova", "birth_year": 1900, "sex": "F"},
         "children": [
             {"given_name": "Nikolai", "birth_year": 1925},
             {"given_name": "Anna", "birth_year": 1928},
@@ -229,12 +229,12 @@ def test_bmpm_language_detection_polyphyletic_prior_and_household_linkage() -> N
         "id": "census_1939_match",
         "head": {
             "given_name": "Dmitry",
-            "surname": "Kutilin",
+            "surname": "Vetrov",
             "birth_year": 1898,
-            "birth_place": "Chizhovo",
+            "birth_place": "Sosnovka",
             "sex": "M",
         },
-        "spouse": {"given_name": "Maria", "surname": "Kutilina", "birth_year": 1900, "sex": "F"},
+        "spouse": {"given_name": "Maria", "surname": "Vetrova", "birth_year": 1900, "sex": "F"},
         "children": [
             {"given_name": "Nikolai", "birth_year": 1925},
             {"given_name": "Anna", "birth_year": 1928},
@@ -242,8 +242,14 @@ def test_bmpm_language_detection_polyphyletic_prior_and_household_linkage() -> N
     }
     cand_decoy = {
         "id": "census_1939_other",
-        "head": {"given_name": "Dmitry", "surname": "Kutilin", "birth_year": 1899, "birth_place": "Tula", "sex": "M"},
-        "spouse": {"given_name": "Elena", "surname": "Kutilina", "birth_year": 1903, "sex": "F"},
+        "head": {
+            "given_name": "Dmitry",
+            "surname": "Vetrov",
+            "birth_year": 1899,
+            "birth_place": "Zarechnoe",
+            "sex": "M",
+        },
+        "spouse": {"given_name": "Elena", "surname": "Vetrova", "birth_year": 1903, "sex": "F"},
         "children": [{"given_name": "Sergei", "birth_year": 1926}],
     }
     res = score_household_pair(query_hh, cand_true)
@@ -253,4 +259,30 @@ def test_bmpm_language_detection_polyphyletic_prior_and_household_linkage() -> N
 
     ranked = rank_household_candidates(query_hh, [cand_decoy, cand_true])
     assert ranked["decision"] == "accept"
+
+    # Hispanic positional paternal-surname guard must not match maternal-to-paternal swaps
+    hisp = score_pair(
+        {"surname": "Garcia Lopez", "given_name": "Juan"},
+        {"surname": "Lopez Martinez", "given_name": "Juan"},
+        name_system="hispanic",
+    )
+    assert hisp["fields"]["surname"]["status"] == "mismatch"
+
+    # Daitch-Mokotoff leading mn/nm preserves consonant code (e.g. Mniszek)
+    from scripts.match_score import daitch_mokotoff
+
+    assert all(code.startswith("66") for code in daitch_mokotoff("Mniszek"))
+
+    # Generic geographic stopwords ("Russia") alone do not count as partial_overlap
+    stop_res = score_pair(
+        {"surname": "Vetrov", "birth_place": "Sosnovka, Russia"},
+        {"surname": "Vetrov", "birth_place": "Zarechnoe, Russia"},
+    )
+    assert stop_res["fields"]["birth_place"]["status"] == "mismatch"
+
+    # Non-finite surname_freq is rejected
+    import pytest
+
+    with pytest.raises(ValueError, match="finite"):
+        score_pair({"surname": "Vetrov"}, {"surname": "Vetrov"}, surname_freq=float("nan"))
     assert ranked["winner"] == "census_1939_match"

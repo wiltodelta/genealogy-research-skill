@@ -167,10 +167,22 @@ def read_page_lines(path: Path) -> list[str]:
         for elem in root.iter():
             tag = _local_tag(elem.tag)
             if tag == "TextLine":
-                # PAGE XML (<Unicode>) or ALTO (<String CONTENT="...">)
-                unicodes = [u.text.strip() for u in elem.iter() if _local_tag(u.tag) == "Unicode" and u.text]
-                if unicodes:
-                    xml_lines.append(" ".join(unicodes))
+                # PAGE XML: prefer direct line-level <TextEquiv><Unicode> to avoid duplicating <Word> children
+                line_unicodes = [
+                    u.text.strip()
+                    for child in elem
+                    if _local_tag(child.tag) == "TextEquiv"
+                    for u in child
+                    if _local_tag(u.tag) == "Unicode" and u.text and u.text.strip()
+                ]
+                if line_unicodes:
+                    xml_lines.append(" ".join(line_unicodes))
+                    continue
+                word_unicodes = [
+                    u.text.strip() for u in elem.iter() if _local_tag(u.tag) == "Unicode" and u.text and u.text.strip()
+                ]
+                if word_unicodes:
+                    xml_lines.append(" ".join(word_unicodes))
                 else:
                     words = [
                         s.attrib.get("CONTENT", "").strip()
@@ -230,14 +242,15 @@ def search_pages(
     results: list[PageHit] = []
     for path in paths:
         lines = read_page_lines(path)
-        spans = _join_line_pairs(lines)
+        prepared_spans = [
+            (line_no, span, normalize_cyrillic(span), normalize_latin(span))
+            for line_no, span in _join_line_pairs(lines)
+        ]
         page_matches: list[dict[str, Any]] = []
         best_overall = 999
         for raw_group, variants in compiled_groups:
             best_for_group: dict[str, Any] | None = None
-            for line_no, span in spans:
-                cyr_span = normalize_cyrillic(span)
-                lat_span = normalize_latin(span)
+            for line_no, span, cyr_span, lat_span in prepared_spans:
                 for pattern, latin, limit in variants:
                     target = lat_span if latin else cyr_span
                     if not target:
@@ -292,12 +305,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--top", type=int, default=25, help="Maximum number of ranked pages to emit")
     args = parser.parse_args(argv)
 
+    if args.top <= 0:
+        parser.error("--top must be a positive integer")
+
     try:
         files = _expand_inputs(args.paths)
-        hits = search_pages(files, args.term, max_edits=args.max_edits)[: args.top]
+        all_hits = search_pages(files, args.term, max_edits=args.max_edits)
+        hits = all_hits[: args.top]
         payload = {
             "files_scanned": len(files),
-            "pages_matched": len(hits),
+            "pages_matched": len(all_hits),
             "notice": "OCR hits locate candidate pages only; always verify readings on the primary scan.",
             "hits": [
                 {

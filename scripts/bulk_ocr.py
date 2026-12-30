@@ -15,6 +15,7 @@ Supported backends:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -28,14 +29,76 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import configure_utf8_stdio
+    from . import atomic_write_bytes, configure_utf8_stdio
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts import configure_utf8_stdio
+    from scripts import atomic_write_bytes, configure_utf8_stdio
 
 log = logging.getLogger(__name__)
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
+SUBPROCESS_TIMEOUT_SEC = 300
+_BCP47_TO_TESSERACT: dict[str, str] = {
+    "ru": "rus",
+    "en": "eng",
+    "uk": "ukr",
+    "be": "bel",
+    "pl": "pol",
+    "de": "deu",
+    "fr": "fra",
+    "es": "spa",
+    "it": "ita",
+    "pt": "por",
+    "nl": "nld",
+    "sv": "swe",
+    "no": "nor",
+    "nb": "nor",
+    "da": "dan",
+    "fi": "fin",
+    "cs": "ces",
+    "sk": "slk",
+    "ro": "ron",
+    "hu": "hun",
+    "el": "ell",
+    "he": "heb",
+    "yi": "yid",
+    "tr": "tur",
+    "ka": "kat",
+    "hy": "hye",
+    "kk": "kaz",
+    "uz": "uzb",
+    "lt": "lit",
+    "lv": "lav",
+    "et": "est",
+    "ar": "ara",
+    "ja": "jpn",
+    "ko": "kor",
+    "zh": "chi_sim",
+}
+
+
+def _safe_cli_path(path: Path) -> str:
+    raw = str(path)
+    return f"./{raw}" if raw.startswith("-") else raw
+
+
+def _tesseract_lang_spec(languages: str) -> str:
+    mapped: list[str] = []
+    for tok in languages.split(","):
+        t = tok.strip()
+        if not t:
+            continue
+        base = t.split("-", 1)[0].split("_", 1)[0].lower()
+        mapped.append(_BCP47_TO_TESSERACT.get(base, t))
+    return "+".join(dict.fromkeys(mapped)) or "eng"
+
+
+def _output_txt_name(img: Path, stem_counts: dict[str, int]) -> str:
+    if stem_counts.get(img.stem, 0) > 1:
+        ext_slug = img.suffix.lstrip(".").lower() or "img"
+        return f"{img.stem}_{ext_slug}.txt"
+    return f"{img.stem}.txt"
+
 
 SWIFT_VISION_SCRIPT = """import Foundation
 import Vision
@@ -84,59 +147,79 @@ def discover_images(input_dir: Path) -> list[Path]:
     return [p for p in sorted(input_dir.iterdir()) if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES]
 
 
+@contextlib.contextmanager
+def _swift_vision_script(existing_path: Path | None = None):
+    """Yield an existing Swift Vision script path, or write and clean up a temporary one."""
+    if existing_path is not None:
+        yield existing_path
+        return
+    with tempfile.NamedTemporaryFile("w", suffix=".swift", delete=False, encoding="utf-8") as tmp:
+        tmp.write(SWIFT_VISION_SCRIPT)
+        tmp_path = Path(tmp.name)
+    try:
+        yield tmp_path
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _run_ocr_subprocess(argv: list[str], label: str, image_name: str, timeout: int) -> str:
+    try:
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{label} timed out after {timeout}s on {image_name}") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"{label} failed ({proc.returncode}): {proc.stderr.strip()}")
+    return proc.stdout.strip()
+
+
 def run_ocr_on_image(
     image_path: Path,
     backend: str,
     languages: str = "ru-RU,en-US",
     cmd_template: str | None = None,
+    *,
+    swift_script_path: Path | None = None,
+    timeout: int = SUBPROCESS_TIMEOUT_SEC,
 ) -> str:
     """Run the selected OCR backend on a single image and return extracted UTF-8 text."""
+    safe_img = _safe_cli_path(image_path)
     if backend == "command":
         if not cmd_template or "{image}" not in cmd_template:
             raise ValueError("Backend 'command' requires --cmd containing '{image}'")
-        tokens = shlex.split(cmd_template, posix=(os.name != "nt"))
-        argv = [part.strip('"').replace("{image}", str(image_path)) for part in tokens]
-        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
-        if proc.returncode != 0:
-            raise RuntimeError(f"Custom OCR command failed ({proc.returncode}): {proc.stderr.strip()}")
-        return proc.stdout.strip()
+        is_windows = os.name == "nt"
+        tokens = shlex.split(cmd_template, posix=(not is_windows))
+        argv = [(part.strip('"') if is_windows else part).replace("{image}", safe_img) for part in tokens]
+        return _run_ocr_subprocess(argv, "Custom OCR command", image_path.name, timeout)
 
     if backend == "macos-vision":
         if platform.system() != "Darwin" or not shutil.which("swift"):
             raise RuntimeError("macos-vision backend requires macOS with swift installed")
-        with tempfile.NamedTemporaryFile("w", suffix=".swift", delete=False, encoding="utf-8") as tmp:
-            tmp.write(SWIFT_VISION_SCRIPT)
-            script_path = Path(tmp.name)
-        try:
-            proc = subprocess.run(
-                ["swift", str(script_path), str(image_path), languages],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
+        with _swift_vision_script(swift_script_path) as script_path:
+            return _run_ocr_subprocess(
+                ["swift", str(script_path), safe_img, languages],
+                "macOS Vision OCR",
+                image_path.name,
+                timeout,
             )
-            if proc.returncode != 0:
-                raise RuntimeError(f"macOS Vision OCR failed: {proc.stderr.strip()}")
-            return proc.stdout.strip()
-        finally:
-            script_path.unlink(missing_ok=True)
 
     if backend == "tesseract":
         if not shutil.which("tesseract"):
             raise RuntimeError("tesseract binary not found on PATH")
-        tess_lang = languages.replace(",", "+").replace("ru-RU", "rus").replace("en-US", "eng")
-        proc = subprocess.run(
-            ["tesseract", str(image_path), "stdout", "-l", tess_lang],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
+        tess_lang = _tesseract_lang_spec(languages)
+        return _run_ocr_subprocess(
+            ["tesseract", safe_img, "stdout", "-l", tess_lang],
+            "Tesseract",
+            image_path.name,
+            timeout,
         )
-        if proc.returncode != 0:
-            raise RuntimeError(f"Tesseract failed: {proc.stderr.strip()}")
-        return proc.stdout.strip()
 
     raise ValueError(f"Unsupported OCR backend: {backend}")
 
@@ -161,10 +244,14 @@ def process_batch(
     else:
         chosen = backend
 
+    stem_counts: dict[str, int] = {}
+    for img in images:
+        stem_counts[img.stem] = stem_counts.get(img.stem, 0) + 1
+
     pending: list[Path] = []
     skipped: list[Path] = []
     for img in images:
-        out_txt = out_dir / f"{img.stem}.txt"
+        out_txt = out_dir / _output_txt_name(img, stem_counts)
         if out_txt.is_file() and not force:
             skipped.append(img)
         else:
@@ -183,22 +270,30 @@ def process_batch(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     processed = 0
-    for img in pending:
-        text = run_ocr_on_image(img, backend=chosen, languages=languages, cmd_template=cmd_template)
-        (out_dir / f"{img.stem}.txt").write_text(text + "\n", encoding="utf-8")
-        processed += 1
+    with _swift_vision_script() if (chosen == "macos-vision" and pending) else contextlib.nullcontext() as swift_tmp:
+        for img in pending:
+            text = run_ocr_on_image(
+                img,
+                backend=chosen,
+                languages=languages,
+                cmd_template=cmd_template,
+                swift_script_path=swift_tmp,
+            )
+            out_txt = out_dir / _output_txt_name(img, stem_counts)
+            atomic_write_bytes(out_txt, (text + "\n").encode("utf-8"))
+            processed += 1
 
     # Rebuild combined transcript with === frame N markers
     combined_lines: list[str] = []
     for idx, img in enumerate(images, start=1):
-        frame_txt = out_dir / f"{img.stem}.txt"
+        frame_txt = out_dir / _output_txt_name(img, stem_counts)
         body = frame_txt.read_text(encoding="utf-8").strip() if frame_txt.is_file() else ""
         combined_lines.append(f"=== frame {idx} ({img.name}) ===")
         if body:
             combined_lines.append(body)
         combined_lines.append("")
     combined_path = out_dir / "_combined_transcript.md"
-    combined_path.write_text("\n".join(combined_lines), encoding="utf-8")
+    atomic_write_bytes(combined_path, "\n".join(combined_lines).encode("utf-8"))
 
     return {
         "backend": chosen,
@@ -229,7 +324,15 @@ def _extract_pdf_text_pages(pdf_path: Path) -> list[str] | None:
     except ImportError:
         pass
     if shutil.which("pdftotext"):
-        proc = subprocess.run(["pdftotext", str(pdf_path), "-"], capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            ["pdftotext", _safe_cli_path(pdf_path), "-"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=SUBPROCESS_TIMEOUT_SEC,
+            check=False,
+        )
         if proc.returncode == 0:
             raw_pages = proc.stdout.split("\f")
             if raw_pages and not raw_pages[-1].strip():
@@ -262,10 +365,18 @@ def _render_pdf_page_to_png(pdf_path: Path, page_index_zero: int, target_png: Pa
             "-l",
             page_one,
             "-singlefile",
-            str(pdf_path),
+            _safe_cli_path(pdf_path),
             str(prefix),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=SUBPROCESS_TIMEOUT_SEC,
+            check=False,
+        )
         if proc.returncode == 0 and target_png.is_file():
             return
     raise RuntimeError("Rendering PDF pages requires PyMuPDF (`pip install pymupdf`) or `pdftoppm` on PATH")
@@ -311,6 +422,10 @@ def process_pdf(
     ocr_used = 0
     with tempfile.TemporaryDirectory(prefix="bulk-ocr-pdf-") as tmp_str:
         tmp_dir = Path(tmp_str)
+        swift_pdf_path: Path | None = None
+        if chosen == "macos-vision":
+            swift_pdf_path = tmp_dir / "vision_ocr.swift"
+            swift_pdf_path.write_text(SWIFT_VISION_SCRIPT, encoding="utf-8")
         for idx in pending_indices:
             embedded = text_pages[idx]
             if embedded and not force_ocr:
@@ -319,9 +434,15 @@ def process_pdf(
             else:
                 png_path = tmp_dir / f"page_{idx + 1:04d}.png"
                 _render_pdf_page_to_png(pdf_path, idx, png_path)
-                content = run_ocr_on_image(png_path, backend=chosen, languages=languages, cmd_template=cmd_template)
+                content = run_ocr_on_image(
+                    png_path,
+                    backend=chosen,
+                    languages=languages,
+                    cmd_template=cmd_template,
+                    swift_script_path=swift_pdf_path,
+                )
                 ocr_used += 1
-            (out_dir / f"page_{idx + 1:04d}.txt").write_text(content + "\n", encoding="utf-8")
+            atomic_write_bytes(out_dir / f"page_{idx + 1:04d}.txt", (content + "\n").encode("utf-8"))
 
     combined_lines: list[str] = []
     for idx in range(total):
@@ -332,7 +453,7 @@ def process_pdf(
             combined_lines.append(body)
         combined_lines.append("")
     combined_path = out_dir / "_combined_transcript.md"
-    combined_path.write_text("\n".join(combined_lines), encoding="utf-8")
+    atomic_write_bytes(combined_path, "\n".join(combined_lines).encode("utf-8"))
 
     return {
         "backend": chosen,
