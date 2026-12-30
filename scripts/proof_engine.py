@@ -1040,16 +1040,38 @@ def render_fan_chart_svg(
             xref_counts[pid] = xref_counts.get(pid, 0) + 1
             slot_sex[child_ahn] = "M" if role == "father" else "F"
 
-    cx, cy = 480.0, 490.0
     r_inner = 64.0
     ring_w = 78.0 if gens <= 5 else 66.0
+    r_outer = r_inner + (gens - 1) * ring_w
+    cx = 480.0
+    cy = 68.0 + r_outer
+    svg_h = int(cy + 74)
     root_label = "Living" if root in living_ids else _display_name(doc.by_xref[root])
+    chart_title = f"Ancestor Fan Chart ({root_label} - overlay: {overlay})"
+    legends = {
+        "gaps": (
+            "Legend (gaps): Solid Emerald = Proved (2+ independent sources) | "
+            "Dashed Amber = Single-source | Dashed Red = Weak | Dashed Slate = Missing"
+        ),
+        "xdna": (
+            "Legend (xdna): Solid Teal = Fibonacci X-DNA Eligible Ancestor | "
+            "Dashed Slate = Ineligible (M -> M blocked) or Missing"
+        ),
+        "collapse": (
+            "Legend (collapse): Solid Violet = Pedigree-Collapse Duplicate Ancestor | "
+            "Solid Blue = Unique Ancestor | Dashed Slate = Missing"
+        ),
+    }
+    legend_text = legends.get(overlay, legends["gaps"])
     svg_parts: list[str] = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 {svg_h}" '
+        'role="img" aria-labelledby="fan-title fan-desc" '
         'font-family="system-ui,-apple-system,sans-serif">',
-        '<rect width="960" height="600" fill="#0f172a"/>',
-        f'<text x="480" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="600">'
-        f"Ancestor Fan Chart ({html.escape(root_label)} - overlay: {html.escape(overlay)})"
+        f'<title id="fan-title">{html.escape(chart_title)}</title>',
+        f'<desc id="fan-desc">{html.escape(legend_text)}</desc>',
+        f'<rect width="960" height="{svg_h}" fill="#0f172a"/>',
+        f'<text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="600">'
+        f"{html.escape(chart_title)}"
         "</text>",
     ]
 
@@ -1127,23 +1149,9 @@ def render_fan_chart_svg(
                         f"{html.escape(l1)}</text>"
                     )
 
-    legends = {
-        "gaps": (
-            "Legend (gaps): Solid Emerald = Proved (2+ independent sources) | "
-            "Dashed Amber = Single-source | Dashed Red = Weak | Dashed Slate = Missing"
-        ),
-        "xdna": (
-            "Legend (xdna): Solid Teal = Fibonacci X-DNA Eligible Ancestor | "
-            "Dashed Slate = Ineligible (M -> M blocked) or Missing"
-        ),
-        "collapse": (
-            "Legend (collapse): Solid Violet = Pedigree-Collapse Duplicate Ancestor | "
-            "Solid Blue = Unique Ancestor | Dashed Slate = Missing"
-        ),
-    }
     svg_parts.append(
-        f'<text x="480" y="555" text-anchor="middle" fill="#94a3b8" font-size="11">'
-        f"{html.escape(legends.get(overlay, legends['gaps']))}</text>"
+        f'<text x="480" y="{int(cy + 46)}" text-anchor="middle" fill="#94a3b8" font-size="11">'
+        f"{html.escape(legend_text)}</text>"
     )
     svg_parts.append("</svg>\n")
     return "\n".join(svg_parts)

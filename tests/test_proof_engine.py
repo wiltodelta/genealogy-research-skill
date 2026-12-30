@@ -123,6 +123,7 @@ def test_svg_fan_chart_and_gedcom7_upgrades(tmp_path: Path) -> None:
     for ov in ("gaps", "xdna", "collapse"):
         svg = render_fan_chart_svg(doc, "@I1@", generations=4, overlay=ov)
         assert svg.startswith("<svg ")
+        assert 'role="img"' in svg and '<title id="fan-title">' in svg and '<desc id="fan-desc">' in svg
         assert "stroke-dasharray" in svg
         assert "Alex Vetrov" in svg
 

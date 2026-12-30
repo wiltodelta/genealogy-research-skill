@@ -83,7 +83,8 @@
     }
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; min-height: 100%; background: var(--paper); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.48; -webkit-font-smoothing: antialiased; }
+  html { margin: 0; padding: 0; min-height: 100%; }
+  body { margin: 0; padding: 0; min-height: 100%; background: var(--paper); color: var(--ink); font-family: var(--font-sans); font-size: 0.875rem; line-height: 1.48; -webkit-font-smoothing: antialiased; }
   header { background: var(--surface); border-bottom: 1px solid var(--line); padding: 0.75rem 1.25rem; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1.25rem; }
   header h1 { margin: 0; font-family: var(--font-serif); font-size: 1.25rem; font-weight: 700; color: var(--ink); }
   header p { margin: 0; color: var(--ink-3); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
@@ -128,17 +129,17 @@
   .mini-badge.vet { background: var(--vet-bg); color: var(--vet-ink); }
   .mini-badge.restored { background: var(--accent-soft); color: var(--accent); }
   .canvas-float-controls { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; background: var(--float-bg); border: 1px solid var(--line); padding: 4px; border-radius: 8px; box-shadow: var(--shadow-md); z-index: 4; }
-  .canvas-float-controls button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 5px; padding: 3px 8px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .canvas-float-controls button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 5px; padding: 4px 8px; min-width: 28px; min-height: 28px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
   .canvas-float-controls button:hover { border-color: var(--accent); color: var(--accent); }
   .zoom-pct { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; min-width: 36px; text-align: center; }
   .tree-legend, .map-legend { position: absolute; left: 12px; bottom: 12px; background: var(--float-bg); border: 1px solid var(--line); padding: 5px 10px; border-radius: 8px; font-size: 11px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; box-shadow: var(--shadow-sm); z-index: 4; max-width: calc(100% - 190px); }
   .legend-item { display: inline-flex; align-items: center; gap: 5px; }
-  .legend-swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .legend-swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
   .legend-swatch.proved { background: var(--proved); }
   .legend-swatch.single { border-top: 2px dashed var(--single); height: 0; }
   .legend-swatch.collapse { width: 9px; height: 9px; border-radius: 2px; background: var(--collapse); }
   /* Docked Person Dossier */
-  .dossier-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.05rem; box-shadow: var(--shadow-sm); overflow-y: auto; max-height: 760px; display: flex; flex-direction: column; gap: 0.75rem; }
+  .dossier-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.05rem; box-shadow: var(--shadow-sm); overflow-y: auto; max-height: 760px; display: flex; flex-direction: column; gap: 0.75rem; overflow-wrap: anywhere; }
   .dossier-head { display: flex; gap: 0.8rem; align-items: flex-start; }
   .dossier-portrait { width: 78px; height: 94px; border-radius: 7px; object-fit: cover; object-position: center 18%; border: 1px solid var(--line); cursor: pointer; flex-shrink: 0; background: var(--surface-2); }
   .dossier-monogram { width: 78px; height: 94px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); display: flex; align-items: center; justify-content: center; font-family: var(--font-serif); font-size: 1.55rem; font-weight: 700; flex-shrink: 0; }
@@ -147,7 +148,7 @@
   .dossier-section h3 { margin: 0 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--ink-3); }
   .dossier-sources { margin: 0; padding-left: 1.05rem; font-size: 0.82rem; color: var(--ink-2); display: flex; flex-direction: column; gap: 0.35rem; }
   .rel-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-  .rel-link { background: var(--surface-2); border: 1px solid var(--line); color: var(--accent); border-radius: 6px; padding: 0.22rem 0.55rem; cursor: pointer; font: 500 0.82rem/1.35 var(--font-sans); text-decoration: none; }
+  .rel-link { background: var(--surface-2); border: 1px solid var(--line); color: var(--accent); border-radius: 6px; padding: 0.25rem 0.55rem; min-height: 26px; display: inline-flex; align-items: center; cursor: pointer; font: 500 0.82rem/1.35 var(--font-sans); text-decoration: none; }
   .rel-link:hover { background: var(--accent-soft); border-color: var(--accent); }
   .rel-link.proof-solid { border-bottom: 2px solid var(--proved); }
   .rel-link.proof-dashed { border-bottom: 2px dashed var(--single); }
@@ -172,7 +173,7 @@
   .photo-card:hover { border-color: var(--accent); box-shadow: var(--shadow-md); }
   .photo-card img { width: 100%; height: 210px; object-fit: cover; object-position: center 18%; cursor: pointer; display: block; background: var(--surface-2); }
   .photo-card-body { padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.2rem; }
-  .photo-card-name { font-family: var(--font-serif); font-weight: 700; font-size: 0.96rem; background: none; border: none; padding: 0; text-align: left; color: var(--ink); cursor: pointer; }
+  .photo-card-name { font-family: var(--font-serif); font-weight: 700; font-size: 0.96rem; background: none; border: none; padding: 2px 0; min-height: 24px; display: inline-flex; align-items: center; text-align: left; color: var(--ink); cursor: pointer; }
   .photo-card-name:hover { color: var(--accent); text-decoration: underline; }
   .map-workspace { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr); gap: 1rem; align-items: start; }
   .map-stage { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-sm); }
@@ -190,17 +191,18 @@
   .resident-chip:hover { border-color: var(--accent); color: var(--accent); }
   .resident-chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; object-position: center 18%; display: block; }
   .resident-chip .chip-mono { width: 20px; height: 20px; border-radius: 50%; background: var(--surface-2); color: var(--ink-3); display: inline-flex; align-items: center; justify-content: center; font-size: 0.62rem; font-weight: 700; }
-  .legend-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); display: inline-block; }
-  .legend-route { width: 16px; border-top: 2px dashed var(--accent); opacity: 0.65; display: inline-block; }
+  .legend-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); display: inline-block; flex-shrink: 0; }
+  .legend-route { width: 16px; border-top: 2px dashed var(--accent); opacity: 0.65; display: inline-block; flex-shrink: 0; }
+  .map-empty { padding: 2.25rem 1.25rem; text-align: center; color: var(--ink-3); font-size: 0.9rem; }
   /* Lightbox */
   .lightbox { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; max-width: 90vw; max-height: 92vh; padding: 0; overflow: auto; }
   .lightbox::backdrop { background: rgba(15, 23, 34, 0.86); }
   .lightbox-box { padding: 1rem 1.15rem; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
   .lightbox-box img { max-width: 82vw; max-height: 64vh; border-radius: 5px; object-fit: contain; }
   .lightbox-top { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-  .lightbox-top button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 6px; padding: 0.3rem 0.7rem; cursor: pointer; }
+  .lightbox-top button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 6px; padding: 0.35rem 0.75rem; min-height: 28px; cursor: pointer; }
   .segmented:not([hidden]) { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  .segmented button { min-height: 24px; border: none; background: var(--surface); color: var(--ink-2); padding: 0.35rem 0.8rem; cursor: pointer; font-size: 0.85rem; font-weight: 500; }
+  .segmented button { min-height: 28px; border: none; background: var(--surface); color: var(--ink-2); padding: 0.38rem 0.8rem; cursor: pointer; font-size: 0.85rem; font-weight: 500; }
   .segmented button.active { background: var(--accent); color: var(--accent-on); }
   .disclaimer { font-size: 0.78rem; color: var(--ink-3); background: var(--surface-2); border-radius: 4px; padding: 0.25rem 0.6rem; }
   @media (max-width: 920px) {
@@ -209,6 +211,17 @@
     .dossier-panel, .map-sidebar { max-height: none; }
     svg.map { height: 380px; }
   }
+  @media (max-width: 480px) {
+    .tree-legend { position: static; max-width: none; margin: 6px 8px 0; }
+    .canvas-float-controls { position: static; align-self: flex-end; margin: 6px 8px 8px; }
+  }
+  @media (forced-colors: active) {
+    nav button.active, .segmented button.active { border: 2px solid Highlight; outline: 2px solid Highlight; outline-offset: -2px; font-weight: 700; }
+    .legend-swatch, .legend-dot, .legend-route { forced-color-adjust: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  }
 </style>
 </head>
 <body>
@@ -216,19 +229,19 @@
   <h1>Vetrov Family Archive (Privacy-Redacted Demo)</h1>
   <p id="summary-line"></p>
 </header>
-<nav>
-  <button class="active" data-tab="tree">Family Tree</button>
-  <button data-tab="gallery">Photo Gallery</button>
-  <button data-tab="directory">Directory</button>
-  <button data-tab="map">Place Map</button>
-  <button data-tab="timeline">Timeline</button>
-  <button data-tab="updates">Updates</button>
+<nav role="tablist" aria-label="Atlas sections">
+  <button type="button" role="tab" class="active" aria-selected="true" aria-controls="panel-tree" data-tab="tree">Family Tree</button>
+  <button type="button" role="tab" aria-selected="false" aria-controls="panel-gallery" data-tab="gallery">Photo Gallery</button>
+  <button type="button" role="tab" aria-selected="false" aria-controls="panel-directory" data-tab="directory">Directory</button>
+  <button type="button" role="tab" aria-selected="false" aria-controls="panel-map" data-tab="map">Place Map</button>
+  <button type="button" role="tab" aria-selected="false" aria-controls="panel-timeline" data-tab="timeline">Timeline</button>
+  <button type="button" role="tab" aria-selected="false" aria-controls="panel-updates" data-tab="updates">Updates</button>
 </nav>
 <main>
-  <section id="panel-tree" class="panel active">
+  <section id="panel-tree" class="panel active" role="tabpanel">
     <div class="tree-workspace">
       <div class="tree-stage">
-        <div id="tree-viewport" class="tree-viewport">
+        <div id="tree-viewport" class="tree-viewport" tabindex="0" role="region" aria-label="Interactive family tree">
           <div id="tree-world" class="tree-world">
             <div id="tree-bands"></div>
             <svg id="tree-edges" class="tree-edges"></svg>
@@ -250,23 +263,23 @@
       <aside id="dossier-panel" class="dossier-panel" aria-label="Selected person dossier"></aside>
     </div>
   </section>
-  <section id="panel-gallery" class="panel">
+  <section id="panel-gallery" class="panel" role="tabpanel">
     <div class="panel-surface">
-      <input id="gallery-search" class="search" type="search" placeholder="Filter photo gallery by name...">
+      <input id="gallery-search" class="search" type="search" aria-label="Filter photo gallery by name..." placeholder="Filter photo gallery by name...">
       <div id="photo-gallery-grid" class="photo-grid"></div>
     </div>
   </section>
-  <section id="panel-directory" class="panel">
+  <section id="panel-directory" class="panel" role="tabpanel">
     <div class="panel-surface">
-      <input id="search-box" class="search" type="search" placeholder="Filter people by name or place...">
+      <input id="search-box" class="search" type="search" aria-label="Filter people by name or place..." placeholder="Filter people by name or place...">
       <div id="people-list"></div>
     </div>
   </section>
-  <section id="panel-map" class="panel">
+  <section id="panel-map" class="panel" role="tabpanel">
     <div class="map-workspace">
-      <div class="map-stage">
+      <div class="map-stage" id="map-stage">
         <svg id="place-map" class="map" viewBox="0 0 760 520"></svg>
-        <div class="map-legend">
+        <div class="map-legend" id="map-legend">
           <span class="legend-item"><span class="legend-dot"></span>Place (sized by events)</span>
           <span class="legend-item"><span class="legend-route"></span>Connections between recorded places</span>
         </div>
@@ -274,12 +287,12 @@
       <aside id="place-list" class="map-sidebar" aria-label="Places list"></aside>
     </div>
   </section>
-  <section id="panel-timeline" class="panel">
+  <section id="panel-timeline" class="panel" role="tabpanel">
     <div class="panel-surface">
       <div id="timeline-list"></div>
     </div>
   </section>
-  <section id="panel-updates" class="panel">
+  <section id="panel-updates" class="panel" role="tabpanel">
     <div class="panel-surface">
       <div id="updates-list"></div>
     </div>
@@ -314,7 +327,32 @@ const UI_STRINGS = DATA.lang === "ru"
       badgeColor: "Цвет",
       disclaimer: "Реставрированная копия — канонический оригинал сохранён и доступен по клику.",
       sourcesHeading: "Источники и архивы",
-      notesHeading: "Заметки"
+      notesHeading: "Заметки",
+      parents: "Родители",
+      spouses: "Супруги",
+      children: "Дети",
+      portraitsMedia: "Портреты и медиа",
+      sourcesPrefix: "Источники: ",
+      living: "Живущий",
+      livingRedacted: "Живущий (данные скрыты)",
+      sharedAncestorTag: "Общий предок (редукция родословной)",
+      clickPersonHint: "Выберите персону на древе, чтобы открыть источники, родственные связи и портреты.",
+      noPortraits: "Портреты предков отсутствуют.",
+      noPlaces: "Геокодированные места пока не добавлены.",
+      noTimeline: "Записи военной или репрессивной хронологии отсутствуют.",
+      noUpdates: "Записи ленты обновлений отсутствуют.",
+      undated: "Без даты",
+      moreSuffix: "ещё",
+      genLabel: "Поколение",
+      srcShort: "ист.",
+      sharedShort: "Общий",
+      militaryShort: "Воен.",
+      c2paBaseline: "FADGI/C2PA: Детерминированная тональная очистка (исходный скан сохранён)",
+      c2paAi: "C2PA: compositeWithTrainedAlgorithmicMedia (ИИ-реконструкция; не использовать для портретной экспертизы)",
+      c2paOrig: "FADGI/C2PA: Архивный скан (неизменённый оригинал)",
+      summary: (nP, nF, nM, nPl, red) =>
+        `${nP} персон · ${nF} семей · ${nM} портретов · ${nPl} мест · Приватность живущих: ${red ? "скрыто" : "открыто"}`,
+      eventsCount: n => `${n} соб.`,
     }
   : {
       original: "Original",
@@ -325,7 +363,32 @@ const UI_STRINGS = DATA.lang === "ru"
       badgeColor: "Color",
       disclaimer: "Restored derivative - canonical original is preserved and accessible on click.",
       sourcesHeading: "Primary & Archival Sources",
-      notesHeading: "Notes"
+      notesHeading: "Notes",
+      parents: "Parents",
+      spouses: "Spouses",
+      children: "Children",
+      portraitsMedia: "Portraits & Media",
+      sourcesPrefix: "Sources: ",
+      living: "Living",
+      livingRedacted: "Living (privacy redacted)",
+      sharedAncestorTag: "Pedigree collapse shared ancestor",
+      clickPersonHint: "Click any person on the family tree to inspect their sources, relatives, and portraits.",
+      noPortraits: "No ancestor portraits available.",
+      noPlaces: "No geocoded places recorded yet.",
+      noTimeline: "No military or repression timeline entries recorded.",
+      noUpdates: "No updates feed entries supplied.",
+      undated: "Undated",
+      moreSuffix: "more",
+      genLabel: "Generation",
+      srcShort: "src",
+      sharedShort: "Shared",
+      militaryShort: "Military",
+      c2paBaseline: "FADGI/C2PA: Deterministic tonal cleanup (original scan preserved)",
+      c2paAi: "C2PA: compositeWithTrainedAlgorithmicMedia (AI interpretive copy; do not use for facial comparison)",
+      c2paOrig: "FADGI/C2PA: Archival scan (unaltered master)",
+      summary: (nP, nF, nM, nPl, red) =>
+        `${nP} individuals · ${nF} families · ${nM} portraits · ${nPl} places · Living privacy: ${red ? "redacted" : "full"}`,
+      eventsCount: n => `${n} ${n === 1 ? "event" : "events"}`,
     };
 let FOCUSED_ID = null;
 
@@ -442,13 +505,13 @@ function setProvenanceBadge(mode) {
   if (!lightboxProvenance) return;
   if (mode === "baseline") {
     lightboxProvenance.className = "badge-c2pa";
-    lightboxProvenance.textContent = "FADGI/C2PA: Deterministic tonal cleanup (original scan preserved)";
+    lightboxProvenance.textContent = UI_STRINGS.c2paBaseline;
   } else if (mode === "ai") {
     lightboxProvenance.className = "badge-c2pa";
-    lightboxProvenance.textContent = "C2PA: compositeWithTrainedAlgorithmicMedia (AI interpretive copy; do not use for facial comparison)";
+    lightboxProvenance.textContent = UI_STRINGS.c2paAi;
   } else {
     lightboxProvenance.className = "badge-c2pa orig";
-    lightboxProvenance.textContent = "FADGI/C2PA: Archival scan (unaltered master)";
+    lightboxProvenance.textContent = UI_STRINGS.c2paOrig;
   }
 }
 
@@ -514,8 +577,13 @@ lightboxEl.addEventListener("click", e => {
 });
 
 const portraitCount = DATA.people.filter(p => !p.living && p.media && p.media.length).length;
-document.getElementById("summary-line").textContent =
-  `${DATA.people.length} individuals · ${DATA.families.length} families · ${portraitCount} portraits · ${DATA.places.length} places · Living privacy: ${DATA.privacy_redacted ? "redacted" : "full"}`;
+document.getElementById("summary-line").textContent = UI_STRINGS.summary(
+  DATA.people.length,
+  DATA.families.length,
+  portraitCount,
+  DATA.places.length,
+  DATA.privacy_redacted,
+);
 
 // --- Interactive Pan/Zoom Generational Family Tree ---
 const CARD_W = 214;
@@ -749,7 +817,7 @@ function layoutAndRenderTree() {
     const span = yrs.length ? ` · ${Math.min(...yrs)}-${Math.max(...yrs)}` : "";
     const band = el("div", "gen-band");
     band.style.top = `${g * ROW_STEP + shiftY - 22}px`;
-    band.appendChild(el("span", "gen-band-label", `Generation ${g + 1}${span}`));
+    band.appendChild(el("span", "gen-band-label", `${UI_STRINGS.genLabel} ${g + 1}${span}`));
     treeBands.appendChild(band);
   }
 
@@ -835,19 +903,19 @@ function layoutAndRenderTree() {
 
     const body = el("div", "node-body");
     body.appendChild(el("div", "node-name", p.name));
-    const years = p.living ? "Living (redacted)" : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
+    const years = p.living ? UI_STRINGS.livingRedacted : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
     body.appendChild(el("div", "node-dates", years));
     const placeTxt = shortPlace(p.birth_place || p.death_place);
     if (placeTxt) body.appendChild(el("div", "node-place", placeTxt));
 
     const badges = el("div", "node-badges");
-    if (SHARED_ANCESTORS.has(p.id)) badges.appendChild(el("span", "mini-badge collapse", "Shared"));
-    if (TIMELINE_PEOPLE.has(p.id)) badges.appendChild(el("span", "mini-badge vet", "Military"));
+    if (SHARED_ANCESTORS.has(p.id)) badges.appendChild(el("span", "mini-badge collapse", UI_STRINGS.sharedShort));
+    if (TIMELINE_PEOPLE.has(p.id)) badges.appendChild(el("span", "mini-badge vet", UI_STRINGS.militaryShort));
     if (p.media && p.media.length && restorationBadgeText(p.media[0].src)) {
       badges.appendChild(el("span", "mini-badge restored", restorationBadgeText(p.media[0].src)));
     }
     if (!p.living && p.sources && p.sources.length) {
-      badges.appendChild(el("span", "mini-badge", `${p.sources.length} src`));
+      badges.appendChild(el("span", "mini-badge", `${p.sources.length} ${UI_STRINGS.srcShort}`));
     }
     if (badges.childElementCount) body.appendChild(badges);
 
@@ -863,7 +931,7 @@ function renderDossier(pid) {
   panel.textContent = "";
   const p = PEOPLE_BY_ID[pid];
   if (!p) {
-    panel.appendChild(el("p", "muted", "Click any person on the family tree to inspect their sources, relatives, and portraits."));
+    panel.appendChild(el("p", "muted", UI_STRINGS.clickPersonHint));
     return;
   }
 
@@ -880,13 +948,13 @@ function renderDossier(pid) {
   }
   const meta = el("div");
   meta.appendChild(el("h2", "dossier-title", p.name));
-  const years = p.living ? "Living (privacy redacted)" : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
+  const years = p.living ? UI_STRINGS.livingRedacted : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
   meta.appendChild(el("div", "muted", years));
   const places = [p.birth_place, p.death_place].filter(Boolean);
   const uniqPlaces = places.length === 2 && places[0] === places[1] ? [places[0]] : places;
   if (uniqPlaces.length) meta.appendChild(el("div", "muted", uniqPlaces.join(" → ")));
   if (SHARED_ANCESTORS.has(p.id)) {
-    const tag = el("span", "mini-badge collapse", "Pedigree collapse shared ancestor");
+    const tag = el("span", "mini-badge collapse", UI_STRINGS.sharedAncestorTag);
     tag.style.display = "inline-block";
     tag.style.marginTop = "6px";
     meta.appendChild(tag);
@@ -897,9 +965,9 @@ function renderDossier(pid) {
   const rel = REL_BY_ID[p.id];
   const parentProofClass = (p.sources && p.sources.length >= 2) ? "proof-solid" : "proof-dashed";
   [
-    ["Parents", rel.parents, parentProofClass],
-    ["Spouses", rel.spouses, ""],
-    ["Children", rel.children, ""],
+    [UI_STRINGS.parents, rel.parents, parentProofClass],
+    [UI_STRINGS.spouses, rel.spouses, ""],
+    [UI_STRINGS.children, rel.children, ""],
   ].forEach(([label, ids, proofCls]) => {
     if (!ids.length) return;
     const sec = el("div", "dossier-section");
@@ -912,7 +980,7 @@ function renderDossier(pid) {
 
   if (p.media && p.media.length) {
     const sec = el("div", "dossier-section");
-    sec.appendChild(el("h3", "", "Portraits & Media"));
+    sec.appendChild(el("h3", "", UI_STRINGS.portraitsMedia));
     const gallery = el("div", "gallery");
     p.media.forEach(m => {
       const btn = el("button", "thumb-btn");
@@ -1002,6 +1070,20 @@ treeViewport.addEventListener("wheel", e => {
   const rect = treeViewport.getBoundingClientRect();
   zoomBy(e.deltaY < 0 ? 1.12 : 0.89, e.clientX - rect.left, e.clientY - rect.top);
 }, { passive: false });
+treeViewport.addEventListener("keydown", e => {
+  if (e.target !== treeViewport) return;
+  const step = 64;
+  if (e.key === "ArrowLeft") { treeTx += step; }
+  else if (e.key === "ArrowRight") { treeTx -= step; }
+  else if (e.key === "ArrowUp") { treeTy += step; }
+  else if (e.key === "ArrowDown") { treeTy -= step; }
+  else if (e.key === "+" || e.key === "=") { zoomBy(1.2); e.preventDefault(); return; }
+  else if (e.key === "-") { zoomBy(0.83); e.preventDefault(); return; }
+  else if (e.key === "0") { fitTreeToViewport(); e.preventDefault(); return; }
+  else { return; }
+  e.preventDefault();
+  applyTreeTransform();
+});
 
 document.getElementById("zoom-in").addEventListener("click", () => zoomBy(1.2));
 document.getElementById("zoom-out").addEventListener("click", () => zoomBy(0.83));
@@ -1009,7 +1091,11 @@ document.getElementById("zoom-fit").addEventListener("click", fitTreeToViewport)
 window.addEventListener("resize", fitTreeToViewport);
 
 function activateTab(tabName, { fit = true } = {}) {
-  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+  document.querySelectorAll("nav button").forEach(b => {
+    const isAct = b.dataset.tab === tabName;
+    b.classList.toggle("active", isAct);
+    b.setAttribute("aria-selected", isAct ? "true" : "false");
+  });
   document.querySelectorAll("section.panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tabName));
   if (tabName === "tree" && fit) requestAnimationFrame(fitTreeToViewport);
   if (tabName === "map") ensurePlaceMapRendered();
@@ -1072,7 +1158,7 @@ function renderPeople(filterText = "") {
       }
       const titleRow = el("div");
       titleRow.appendChild(personNameButton(p.id, p.name));
-      const years = p.living ? "Living" : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
+      const years = p.living ? UI_STRINGS.living : `${p.birth_year || "?"} - ${p.death_year || "?"}`;
       titleRow.appendChild(el("span", "badge", years));
       head.appendChild(titleRow);
       card.appendChild(head);
@@ -1082,12 +1168,12 @@ function renderPeople(filterText = "") {
 
       const rel = REL_BY_ID[p.id];
       const parentProofClass = (p.sources && p.sources.length >= 2) ? "proof-solid" : "proof-dashed";
-      appendRelRow(card, "Parents", rel.parents, parentProofClass);
-      appendRelRow(card, "Spouses", rel.spouses);
-      appendRelRow(card, "Children", rel.children);
+      appendRelRow(card, UI_STRINGS.parents, rel.parents, parentProofClass);
+      appendRelRow(card, UI_STRINGS.spouses, rel.spouses);
+      appendRelRow(card, UI_STRINGS.children, rel.children);
 
       if (p.sources && p.sources.length) {
-        card.appendChild(el("div", "muted", "Sources: " + p.sources.join("; ")));
+        card.appendChild(el("div", "muted", UI_STRINGS.sourcesPrefix + p.sources.join("; ")));
       }
       root.appendChild(card);
     });
@@ -1102,7 +1188,7 @@ function renderPhotoGallery(filterText = "") {
     p => !p.living && p.media && p.media.length && (!q || p.name.toLowerCase().includes(q))
   );
   if (!withPhotos.length) {
-    grid.appendChild(el("p", "muted", "No ancestor portraits available."));
+    grid.appendChild(el("p", "muted", UI_STRINGS.noPortraits));
     return;
   }
   withPhotos.forEach(p => {
@@ -1319,7 +1405,12 @@ function ensurePlaceMapRendered() {
           stroke: "var(--ink-3)", "stroke-width": "0.9", opacity: "0.55",
         }));
       }
-      const g = svgEl("g", { style: "cursor:pointer" });
+      const g = svgEl("g", {
+        style: "cursor:pointer",
+        tabindex: "0",
+        role: "button",
+        "aria-label": `${p.name} (${UI_STRINGS.eventsCount(p.count)})`,
+      });
       g.appendChild(svgEl("circle", {
         cx: x.toFixed(1), cy: y.toFixed(1), r: (r + 5).toFixed(1),
         fill: "var(--accent)", opacity: "0.18",
@@ -1336,6 +1427,9 @@ function ensurePlaceMapRendered() {
         }, String(p.count)));
       }
       g.addEventListener("click", () => selectPlace(p.name));
+      g.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectPlace(p.name); }
+      });
       mapLayer.appendChild(g);
       mapMarkerByName.set(p.name, dot);
 
@@ -1393,6 +1487,12 @@ function ensurePlaceMapRendered() {
       x: PAD_L, y: PAD_T, width: plotW, height: plotH, rx: "4",
       fill: "none", stroke: "var(--line)", "stroke-width": "1",
     }));
+  } else {
+    mapSvg.style.display = "none";
+    const mapLegend = document.getElementById("map-legend");
+    if (mapLegend) mapLegend.style.display = "none";
+    const stage = document.getElementById("map-stage");
+    if (stage) stage.appendChild(el("p", "map-empty", UI_STRINGS.noPlaces));
   }
 
   const residentsByPlace = new Map();
@@ -1405,11 +1505,15 @@ function ensurePlaceMapRendered() {
       if (!list.includes(person)) list.push(person);
     });
   });
+  if (!DATA.places.length) {
+    placeList.appendChild(el("p", "muted", UI_STRINGS.noPlaces));
+  }
   [...DATA.places].sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name)).forEach(p => {
     const item = el("div", "place-item");
+    item.tabIndex = 0;
     const head = el("div", "place-item-head");
     head.appendChild(el("span", "place-item-name", p.name));
-    head.appendChild(el("span", "badge", `${p.count} ${p.count === 1 ? "event" : "events"}`));
+    head.appendChild(el("span", "badge", UI_STRINGS.eventsCount(p.count)));
     item.appendChild(head);
     if (typeof p.lat === "number" && typeof p.lon === "number") {
       item.appendChild(el("div", "place-coords", formatCoord(p.lat, p.lon)));
@@ -1433,11 +1537,15 @@ function ensurePlaceMapRendered() {
         chips.appendChild(chip);
       });
       if (residents.length > 6) {
-        chips.appendChild(el("span", "badge", `+${residents.length - 6} more`));
+        chips.appendChild(el("span", "badge", `+${residents.length - 6} ${UI_STRINGS.moreSuffix}`));
       }
       item.appendChild(chips);
     }
     item.addEventListener("click", () => selectPlace(p.name));
+    item.addEventListener("keydown", e => {
+      if (e.target !== item) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectPlace(p.name); }
+    });
     placeList.appendChild(item);
     placeRowByName.set(p.name, item);
   });
@@ -1445,11 +1553,11 @@ function ensurePlaceMapRendered() {
 
 const tl = document.getElementById("timeline-list");
 if (!DATA.timeline.length) {
-  tl.appendChild(el("p", "muted", "No military or repression timeline entries recorded."));
+  tl.appendChild(el("p", "muted", UI_STRINGS.noTimeline));
 } else {
   DATA.timeline.forEach(item => {
     const card = el("div", "card");
-    card.appendChild(el("span", "badge", item.date || item.year || "Undated"));
+    card.appendChild(el("span", "badge", item.date || item.year || UI_STRINGS.undated));
     card.appendChild(document.createTextNode(" "));
     card.appendChild(personNameButton(item.person_id, item.person_name));
     card.appendChild(document.createTextNode(` (${item.category})`));
@@ -1460,7 +1568,7 @@ if (!DATA.timeline.length) {
 
 const up = document.getElementById("updates-list");
 if (!DATA.updates.length) {
-  up.appendChild(el("p", "muted", "No updates feed entries supplied."));
+  up.appendChild(el("p", "muted", UI_STRINGS.noUpdates));
 } else {
   DATA.updates.forEach(u => {
     const card = el("div", "card");

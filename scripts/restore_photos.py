@@ -885,26 +885,90 @@ def render_qa_comparison_html(
         )
 
     csp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:;"
+    favicon_svg = (
+        "data:image/svg+xml,"
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>"
+        "<circle cx='8' cy='8' r='7' fill='%231b4965'/></svg>"
+    )
     doc = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
+<link rel="icon" href="{favicon_svg}">
 <title>{safe_title}</title>
 <style>
-  body {{ font-family: system-ui, sans-serif; margin: 1.5rem; background: #f7f8fa; color: #1b2430; }}
-  .qa-item {{ background: #fff; border: 1px solid #d9e0e7; border-radius: 8px; padding: 1rem; margin-bottom: 1.25rem; }}
-  .tag {{ font-size: 0.8rem; background: #e8eef5; color: #1f3347; padding: 0.15rem 0.5rem; border-radius: 4px; }}
-  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }}
-  figure {{ margin: 0; text-align: center; }}
-  img {{ max-width: 100%; height: auto; border: 1px solid #d9e0e7; border-radius: 4px; }}
-  figcaption {{ font-size: 0.85rem; color: #5c6b7a; margin-top: 0.35rem; }}
+  :root {{
+    color-scheme: light;
+    --bg: #f7f5f0;
+    --surface: #ffffff;
+    --ink: #182028;
+    --muted: #55616d;
+    --line: #dcd7cc;
+    --tag-bg: #e8eef5;
+    --tag-ink: #1f3347;
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      color-scheme: dark;
+      --bg: #11171f;
+      --surface: #18212c;
+      --ink: #ebf1f7;
+      --muted: #a9b6c4;
+      --line: #2b3847;
+      --tag-bg: #243446;
+      --tag-ink: #cfe2f5;
+    }}
+  }}
+  *, *::before, *::after {{ box-sizing: border-box; }}
+  body {{
+    font-family: system-ui, -apple-system, sans-serif;
+    margin: 1.5rem;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.48;
+  }}
+  main {{ max-width: 1280px; margin: 0 auto; }}
+  .qa-item {{
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 1rem;
+    margin-bottom: 1.25rem;
+  }}
+  .tag {{
+    font-size: 0.8rem;
+    background: var(--tag-bg);
+    color: var(--tag-ink);
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    display: inline-block;
+  }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 1rem; }}
+  figure {{ margin: 0; text-align: center; min-width: 0; }}
+  img {{
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }}
+  figcaption {{ font-size: 0.85rem; color: var(--muted); margin-top: 0.35rem; }}
+  @media (max-width: 480px) {{
+    body {{ margin: 0.75rem; }}
+    .qa-item {{ padding: 0.75rem; }}
+  }}
 </style>
 </head>
 <body>
+<main>
 <h1>{safe_title}</h1>
 <p>Verify facial identity, grain fidelity, and period-accurate colors before running <code>promote</code>.</p>
 {"".join(rows)}
+</main>
 </body>
 </html>
 """

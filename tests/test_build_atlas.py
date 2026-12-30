@@ -358,3 +358,8 @@ def test_atlas_edition_allowlist_json_escape_isolation_notes_and_ru_lang(tmp_pat
     assert redacted["map_bounds"] is None  # NaN/bool coords rejected
     html_ru = render_atlas_html(redacted)
     assert "Древо" in html_ru and 'data-tab="directory">Справочник<' in html_ru and "notesHeading" in html_ru
+    assert 'role="tablist"' in html_ru and 'role="tab"' in html_ru and 'aria-selected="true"' in html_ru
+    assert '<dialog id="photo-lightbox"' in html_ru and 'aria-labelledby="lightbox-title"' in html_ru
+    assert "@media (forced-colors: active)" in html_ru and "@media (prefers-reduced-motion: reduce)" in html_ru
+    assert 'id="search-box"' in html_ru and 'aria-label="Поиск по имени или месту..."' in html_ru
+    assert "Родители" in html_ru and "Закрыть" in html_ru

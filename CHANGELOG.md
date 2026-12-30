@@ -2,6 +2,13 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.2.3] - 2026-12-30
+
+### Fixed & Improved
+- **Atlas Accessibility, Keyboard Navigation, and Russian Localization (`scripts/build_atlas.py`)**: Added `role="tablist"`/`role="tab"`/`aria-selected` tabs and search `aria-label`s, keyboard navigation for map places/markers (`Enter`/`Space`) and tree panning (`Arrow*`/`+`/`-`/`0`), `>= 24x24` CSS px control targets across zoom, lightbox, dossier, and gallery actions, `@media (forced-colors: active)` and `@media (prefers-reduced-motion: reduce)` styles, `0.875rem` scalable body text, clean `320px` tree legend stacking and circular map legend dots (`flex-shrink: 0`), full Russian (`--lang ru`) UI copy, and an explicit empty Place Map state.
+- **Mobile-Safe Dark-Mode Restoration QA Page (`scripts/restore_photos.py`)**: Added `<meta name="viewport">`, dark-mode theme support, `<main>` landmark, inline SVG favicon, `border-box` sizing, and `minmax(min(260px, 100%), 1fr)` grid layout to eliminate horizontal overflow on `320px` and `390px` screens.
+- **Accessible Radial Ancestor Fan Charts (`scripts/proof_engine.py`)**: Added `role="img"`, `<title>`, and `<desc>` elements and balanced dynamic `viewBox` height across generation counts.
+
 ## [4.2.2] - 2026-12-30
 
 ### Fixed

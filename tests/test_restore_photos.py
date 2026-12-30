@@ -292,6 +292,8 @@ def test_restore_two_step_reuses_client_and_blocks_documents_in_dry_run(
     assert "Restored (Pass 1)" in qa_text
     assert "staging/restored/grandpa_sepia_1925.webp" in qa_text
     assert str(archive) not in qa_text  # relative POSIX path instead of raw absolute OS path
+    assert 'name="viewport"' in qa_text and "@media (prefers-color-scheme: dark)" in qa_text
+    assert "<main>" in qa_text and "minmax(min(260px, 100%), 1fr)" in qa_text
 
 
 def test_promote_and_sync_cutouts_bounded_webp_and_manifest(
