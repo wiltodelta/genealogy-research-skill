@@ -2,12 +2,20 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.2.4] - 2026-12-30
+
+### Improved
+- **Clearer GitHub presentation and showcase (`README.md`, `examples/darwin_wedgwood/README.md`)**: Added a plain-AI-chat comparison table, embedded the Darwin-Wedgwood ancestor fan chart in the README, and added a guide for the Darwin-Wedgwood showcase folder.
+- **Global GitHub discovery topics (`release-meta.json`)**: Updated repository topics to highlight `genetic-genealogy` and `photo-restoration` alongside global archive, GEDCOM, DNA, and agent-skill keywords.
+- **Try it live**: Explore the updated interactive family atlas, offline place map, photo restoration viewer, and ancestor fan charts at https://wiltodelta.com/projects/genealogy-research-skill/demo/.
+
 ## [4.2.3] - 2026-12-30
 
 ### Fixed & Improved
-- **Atlas Accessibility, Keyboard Navigation, and Russian Localization (`scripts/build_atlas.py`)**: Added `role="tablist"`/`role="tab"`/`aria-selected` tabs and search `aria-label`s, keyboard navigation for map places/markers (`Enter`/`Space`) and tree panning (`Arrow*`/`+`/`-`/`0`), `>= 24x24` CSS px control targets across zoom, lightbox, dossier, and gallery actions, `@media (forced-colors: active)` and `@media (prefers-reduced-motion: reduce)` styles, `0.875rem` scalable body text, clean `320px` tree legend stacking and circular map legend dots (`flex-shrink: 0`), full Russian (`--lang ru`) UI copy, and an explicit empty Place Map state.
-- **Mobile-Safe Dark-Mode Restoration QA Page (`scripts/restore_photos.py`)**: Added `<meta name="viewport">`, dark-mode theme support, `<main>` landmark, inline SVG favicon, `border-box` sizing, and `minmax(min(260px, 100%), 1fr)` grid layout to eliminate horizontal overflow on `320px` and `390px` screens.
-- **Accessible Radial Ancestor Fan Charts (`scripts/proof_engine.py`)**: Added `role="img"`, `<title>`, and `<desc>` elements and balanced dynamic `viewBox` height across generation counts.
+- **Keyboard navigation and accessibility across the family atlas**: Added full keyboard control for switching tabs, panning and zooming the family tree, inspecting places on the map, and opening or closing photos, with larger click targets and high-contrast / reduced-motion support.
+- **Complete Russian atlas interface (`--lang ru`)**: Localized dossier sections, summary line, legends, search placeholders, lightbox controls, and empty-state messages end to end.
+- **Mobile-friendly dark-mode photo restoration QA page**: Added responsive layout, dark mode, and clean narrow-screen rendering (`320px` and `390px`) with zero horizontal overflow.
+- **Accessible, balanced ancestor fan charts**: Added SVG `<title>`/`<desc>` accessibility labels and balanced chart proportions across generation counts.
 
 ## [4.2.2] - 2026-12-30
 

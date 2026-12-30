@@ -1,5 +1,5 @@
 {
-  "version": "4.2.3",
+  "version": "4.2.4",
   "name": "genealogy-research",
   "package_name": "genealogy-research-skill",
   "display_name": "Genealogy Research",
@@ -50,6 +50,8 @@
     "archives",
     "gedcom",
     "dna",
+    "genetic-genealogy",
+    "photo-restoration",
     "agent-skills",
     "ai-agent",
     "claude-code",
@@ -61,8 +63,6 @@
     "gramps",
     "ocr",
     "python",
-    "eastern-europe",
-    "ex-ussr",
-    "russian-genealogy"
+    "eastern-europe"
   ]
 }

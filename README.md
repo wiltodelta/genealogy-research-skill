@@ -25,6 +25,16 @@ npx skills add wiltodelta/genealogy-research-skill
 
 *Charles Darwin and Emma Wedgwood were first cousins. Follow both branches to their shared Wedgwood grandparents, or select any person to inspect the cited historical records. [Explore the live demo](https://wiltodelta.com/projects/genealogy-research-skill/demo/).*
 
+## Plain AI chat vs. Genealogy Research Skill
+
+| Task | Plain AI chat | Genealogy Research Skill |
+| --- | --- | --- |
+| Look-alike namesakes | Merges people who share a name | Compares parents, village, and calendar dates locally before editing |
+| Sources and citations | Forgets where a date came from | Saves archive call numbers and page citations inside standard GEDCOM |
+| Living relatives | Easy to leak into shared files | Hides living and restricted people by default and checks the output |
+| DNA match lists | Asks you to paste raw data into chat | Groups matches, shared segments, and trios locally on your computer |
+| Shareable output | Static text in a chat thread | Offline interactive HTML atlas with portraits, place map, and fan charts |
+
 ## How it keeps look-alike namesakes separate
 
 A plain AI chat readily merges two people who share a name and forgets where a date came from. When an 1892 parish register lists two boys named Petr Vetrov, the skill compares parents, village, and calendar dates locally before touching your tree:
@@ -151,6 +161,14 @@ Original archival scans and portraits are never overwritten. Restored copies sit
 </picture>
 
 *Charles Darwin (1854 photograph by Maull & Fox, public domain) shown in the atlas lightbox with an Original / Restored toggle.*
+
+## Ancestor fan charts for proof gaps, pedigree collapse, and X-DNA
+
+Generate radial SVG ancestor charts from your tree to spot missing primary sources ([proof gaps](examples/darwin_wedgwood/demo/fan-gaps.svg)), shared ancestors ([pedigree collapse](examples/darwin_wedgwood/demo/fan-collapse.svg)), and lines that can pass down X-chromosome DNA ([X-DNA paths](examples/darwin_wedgwood/demo/fan-xdna.svg)).
+
+![Radial ancestor fan chart of Francis Darwin highlighting shared Wedgwood grandparents in violet](examples/darwin_wedgwood/demo/fan-collapse.svg)
+
+*Francis Darwin's pedigree-collapse chart: Josiah and Sarah Wedgwood appear twice in generation 3 (`F = 1/16`, implex `I(3) = 0.25`).*
 
 ## Why I built it
 
