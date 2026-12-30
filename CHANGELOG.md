@@ -2,6 +2,14 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.2.2] - 2026-12-30
+
+### Fixed
+- Check network destinations and limit downloads when fetching records from external archives.
+- Validate archive paths before copying photos into a family atlas. Keep restored photos separate from the originals.
+- Search the atlas by birth or death place and stop dragging when a pointer gesture is canceled.
+- Keep photo controls reachable on small screens. Open photos by keyboard and return focus to the photo when the viewer closes.
+
 ## [4.2.1] - 2026-12-29
 
 ### Improved

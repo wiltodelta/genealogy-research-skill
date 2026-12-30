@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-__version__ = "4.2.1"
+__version__ = "4.2.2"
 
 RESTORATION_BLOCKED_CATEGORIES: frozenset[str] = frozenset({"archival_document", "artwork_or_artifact"})
 

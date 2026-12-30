@@ -837,14 +837,14 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
   .legend-dot {{ width: 9px; height: 9px; border-radius: 50%; background: var(--accent); display: inline-block; }}
   .legend-route {{ width: 16px; border-top: 2px dashed var(--accent); opacity: 0.65; display: inline-block; }}
   /* Lightbox */
-  .lightbox {{ position: fixed; inset: 0; background: rgba(15, 23, 34, 0.86); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }}
-  .lightbox.open {{ display: flex; }}
-  .lightbox-box {{ background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; max-width: 90vw; max-height: 92vh; padding: 1rem 1.15rem; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }}
+  .lightbox {{ background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; max-width: 90vw; max-height: 92vh; padding: 0; overflow: auto; }}
+  .lightbox::backdrop {{ background: rgba(15, 23, 34, 0.86); }}
+  .lightbox-box {{ padding: 1rem 1.15rem; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }}
   .lightbox-box img {{ max-width: 82vw; max-height: 64vh; border-radius: 5px; object-fit: contain; }}
   .lightbox-top {{ width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }}
   .lightbox-top button {{ border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 6px; padding: 0.3rem 0.7rem; cursor: pointer; }}
-  .segmented {{ display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }}
-  .segmented button {{ border: none; background: var(--surface); color: var(--ink-2); padding: 0.35rem 0.8rem; cursor: pointer; font-size: 0.85rem; font-weight: 500; }}
+  .segmented:not([hidden]) {{ display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }}
+  .segmented button {{ min-height: 24px; border: none; background: var(--surface); color: var(--ink-2); padding: 0.35rem 0.8rem; cursor: pointer; font-size: 0.85rem; font-weight: 500; }}
   .segmented button.active {{ background: var(--accent); color: var(--accent-on); }}
   .disclaimer {{ font-size: 0.78rem; color: var(--ink-3); background: var(--surface-2); border-radius: 4px; padding: 0.25rem 0.6rem; }}
   @media (max-width: 920px) {{
@@ -924,7 +924,7 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
     </div>
   </section>
 </main>
-<div id="photo-lightbox" class="lightbox" role="dialog" aria-modal="true">
+<dialog id="photo-lightbox" class="lightbox" aria-labelledby="lightbox-title">
   <div class="lightbox-box">
     <div class="lightbox-top">
       <strong id="lightbox-title"></strong>
@@ -935,7 +935,7 @@ def render_atlas_html(data: dict[str, Any], title: str = "Family History Atlas")
     <img id="lightbox-img" alt="">
     <div id="lightbox-disclaimer" class="disclaimer" hidden></div>
   </div>
-</div>
+</dialog>
 <script id="atlas-data" type="application/json">{payload}</script>
 <script>
 const DATA = JSON.parse(document.getElementById("atlas-data").textContent);
@@ -1091,6 +1091,18 @@ function setProvenanceBadge(mode) {{
   }}
 }}
 
+function bindPhoto(img, src, title) {{
+  img.tabIndex = 0;
+  img.setAttribute("role", "button");
+  img.addEventListener("keydown", e => {{
+    if (e.key === "Enter" || e.key === " ") {{
+      e.preventDefault();
+      img.click();
+    }}
+  }});
+  img.addEventListener("click", () => openLightbox(src, title));
+}}
+
 function openLightbox(canonicalSrc, title) {{
   const deriv = RESTORATIONS[canonicalSrc] || null;
   lightboxTitle.textContent = title || canonicalSrc;
@@ -1132,12 +1144,12 @@ function openLightbox(canonicalSrc, title) {{
     setProvenanceBadge("original");
   }}
   lightboxImg.alt = title || "";
-  lightboxEl.classList.add("open");
+  lightboxEl.showModal();
 }}
 
-document.getElementById("lightbox-close").addEventListener("click", () => lightboxEl.classList.remove("open"));
+document.getElementById("lightbox-close").addEventListener("click", () => lightboxEl.close());
 lightboxEl.addEventListener("click", e => {{
-  if (e.target === lightboxEl) lightboxEl.classList.remove("open");
+  if (e.target === lightboxEl) lightboxEl.close();
 }});
 
 const portraitCount = DATA.people.filter(p => !p.living && p.media && p.media.length).length;
@@ -1500,7 +1512,7 @@ function renderDossier(pid) {{
     img.className = "dossier-portrait";
     img.src = preferredMediaSrc(p.media[0].src);
     img.alt = p.name;
-    img.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+    bindPhoto(img, p.media[0].src, p.media[0].title || p.name);
     head.appendChild(img);
   }} else {{
     head.appendChild(el("div", "dossier-monogram", monogramOf(p)));
@@ -1694,7 +1706,7 @@ function renderPeople(filterText = "") {{
         avatar.className = "avatar";
         avatar.src = preferredMediaSrc(p.media[0].src);
         avatar.alt = p.name;
-        avatar.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+        bindPhoto(avatar, p.media[0].src, p.media[0].title || p.name);
         head.appendChild(avatar);
       }}
       const titleRow = el("div");
@@ -1737,7 +1749,7 @@ function renderPhotoGallery(filterText = "") {{
     const img = document.createElement("img");
     img.src = preferredMediaSrc(p.media[0].src);
     img.alt = p.name;
-    img.addEventListener("click", () => openLightbox(p.media[0].src, p.media[0].title || p.name));
+    bindPhoto(img, p.media[0].src, p.media[0].title || p.name);
     card.appendChild(img);
     const body = el("div", "photo-card-body");
     body.appendChild(personNameButton(p.id, p.name));
@@ -2096,7 +2108,7 @@ if (!DATA.updates.length) {{
       img.className = "avatar-sm";
       img.src = preferredMediaSrc(u.media_src);
       img.alt = u.title || "Update";
-      img.addEventListener("click", () => openLightbox(u.media_src, u.title || "Update"));
+      bindPhoto(img, u.media_src, u.title || "Update");
       card.appendChild(img);
     }}
     if (u.date) card.appendChild(el("span", "badge", u.date));
