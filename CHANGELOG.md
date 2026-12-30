@@ -2,6 +2,11 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.2.1] - 2026-12-29
+
+### Improved
+- **Concise Website Copy (`website-content.json`)**: Shortened the website introduction and trimmed feature summaries to four brief cards matching the rest of `wiltodelta.com`, keeping detailed guides and examples on GitHub.
+
 ## [4.2.0] - 2026-12-29
 
 ### Improved

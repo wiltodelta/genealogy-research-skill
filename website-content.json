@@ -1,26 +1,22 @@
 {
-  "intro": "Trace your family history back to real historical records with your AI assistant. Keep one verified family tree, check dates and namesakes on your own computer, and share an interactive family atlas with living relatives hidden by default.",
-  "requirements": "Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw, Grok Build, and Gemini. Optional local verification and atlas helpers require Python 3.11 or newer.",
+  "intro": "Trace your family history back to real historical records with your AI assistant. Keep one verified family tree and share an offline family atlas.",
+  "requirements": "Works with Claude Code, Codex, Cursor, Antigravity, OpenClaw, Grok Build, and Gemini. Local verification and atlas tools require Python 3.11 or newer.",
   "sections": [
     [
       "One verified family tree",
-      "Keep every ancestor, source citation, and family document in one standard tree file compatible with Ancestry, MyHeritage, FamilySearch, and Gramps. Every edit checks dates, ages, and look-alike namesakes automatically and saves a backup first."
+      "Keep every ancestor, source citation, and backup in one standard tree file compatible with Ancestry, MyHeritage, FamilySearch, and Gramps."
     ],
     [
-      "Worldwide archive search",
-      "Follow step-by-step guides for archives across North America, Europe, Latin America, Asia, Africa, and the former USSR. Free open records are checked first, while paid or sign-in portals are queued cleanly so you stay in control."
+      "Archives and namesakes",
+      "Follow guides for public archives worldwide while local checks keep look-alike namesakes and conflicting dates separate."
     ],
     [
-      "Private DNA matching on your computer",
-      "Connect DNA match lists from Ancestry, MyHeritage, 23andMe, FTDNA, or GEDmatch to your archival branches without uploading raw genetic files to third-party servers."
+      "Private local DNA checks",
+      "Connect DNA match lists to your archival branches on your own computer without uploading raw genetic files to third-party servers."
     ],
     [
-      "Shareable offline family atlas",
-      "Build a standalone interactive family tree with portraits, an offline map of family towns, a timeline, and cited records for each person. Living relatives are hidden automatically before you share the folder with family."
-    ],
-    [
-      "Reversible photo restoration",
-      "Keep original archival scans and portraits untouched. Compare restored portraits side by side with the original, while primary documents like birth registers and censuses stay locked against AI edits."
+      "Shareable offline atlas",
+      "Build a standalone HTML family tree with portraits, an offline place map, and living relatives hidden automatically before sharing."
     ]
   ]
 }
