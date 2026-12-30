@@ -6,6 +6,8 @@ permissions:
 on:
   push:
     branches: [main]
+    tags:
+      - "v*.*.*"
     paths-ignore:
       - ".claude/**"
       - "docs/**"
@@ -15,6 +17,10 @@ on:
       - ".claude/**"
       - "docs/**"
       - "CLAUDE.md"
+  schedule:
+    # Nightly cross-OS (macOS + Windows) safety net.
+    - cron: "45 7 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -22,13 +28,15 @@ concurrency:
 
 jobs:
   lint:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
-      - name: Set up Python 3.13
-        run: uv python install 3.13
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+          enable-cache: true
       - name: Run ruff, format, pyright, release surface check, and lockfile audit
         run: |
           uv run --frozen --python 3.13 --extra dev ruff check scripts tests
@@ -39,17 +47,20 @@ jobs:
 
   test:
     name: test ubuntu py${{ matrix.python-version }}
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        # Floor + latest minor per reusable-workflows.md policy.
+        python-version: ["3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
-      - name: Set up Python ${{ matrix.python-version }}
-        run: uv python install ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
       - name: Smoke-test stdlib-only CLI helpers (zero optional extras)
         run: |
           uv run --frozen --no-default-groups --python ${{ matrix.python-version }} python scripts/gedcom_tool.py validate tests/fixtures/sample_family.ged >/dev/null
@@ -60,6 +71,8 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: uv run --frozen --python ${{ matrix.python-version }} --extra dev pytest -v --durations=10
 
+  # Windows stays on main pushes; macOS runs nightly, on release tags, and on
+  # manual dispatch so hosted macOS runner queue cancellations stop turning main red.
   test-cross-os:
     name: test ${{ matrix.os }} py3.13
     if: github.event_name != 'pull_request'
@@ -67,13 +80,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["windows-latest", "macos-latest"]') || fromJSON('["windows-latest"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
-      - name: Set up Python 3.13
-        run: uv python install 3.13
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+          enable-cache: true
       - name: Run pytest
         env:
           PYTHONDONTWRITEBYTECODE: "1"
