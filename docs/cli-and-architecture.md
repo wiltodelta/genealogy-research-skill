@@ -41,7 +41,7 @@ This illustrates how [sample_family.ged](../tests/fixtures/sample_family.ged) up
 
 ## CLI commands
 
-Requires Python 3.11+. Core scripts use the standard library only. Optional extras: `pillow>=13.0.0` for `scan_montage.py`, `openpyxl` + `defusedxml` for `.xlsx` files in `table_index.py`, and the `restoration` extra (`pillow`, `numpy`, `opencv-python-headless`, `google-genai`) for `restore_photos.py`.
+Requires Python 3.11+. Core scripts use the standard library only. Optional extras: `pillow>=13.1.0` for `scan_montage.py`, `openpyxl` + `defusedxml` for `.xlsx` files in `table_index.py`, and the `restoration` extra (`pillow`, `numpy`, `opencv-python-headless`, `google-genai`) for `restore_photos.py`.
 
 ```bash
 # 1. Pre-reform Cyrillic HTR search + GEDCOM validation + privacy-redacted atlas

@@ -1,6 +1,6 @@
 [project]
 name = "genealogy-research-skill"
-version = "4.2.4"
+version = "4.2.5"
 description = "Global family-history and genetic genealogy assistant: verify ancestors against real archives worldwide, keep namesakes separate, analyze DNA matches locally, and build an offline privacy-safe interactive family atlas."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -15,9 +15,9 @@ Author = "https://wiltodelta.com/"
 Issues = "https://github.com/wiltodelta/genealogy-research-skill/issues"
 
 [project.optional-dependencies]
-imaging = ["pillow>=13.0.0"]
+imaging = ["pillow>=13.1.0"]
 restoration = [
-    "pillow>=13.0.0",
+    "pillow>=13.1.0",
     "numpy>=1.26.0",
     "opencv-python-headless>=4.10.0",
     "google-genai>=1.0.0",
@@ -27,7 +27,7 @@ dev = [
     "pytest>=8.0.0",
     "ruff>=0.8.0",
     "pyright>=1.1.390",
-    "pillow>=13.0.0",
+    "pillow>=13.1.0",
     "numpy>=1.26.0",
     "opencv-python-headless>=4.10.0",
     "openpyxl>=3.1.0",

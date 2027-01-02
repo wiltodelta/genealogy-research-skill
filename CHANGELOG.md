@@ -2,6 +2,11 @@
 
 All notable changes to `genealogy-research-skill` are documented in this file.
 
+## [4.2.5] - 2027-01-02
+
+### Security
+- Require [Pillow 13.1.0](https://github.com/python-pillow/Pillow/releases/tag/13.1.0) or later for photo restoration and scan montages. It fixes a buffer overflow when resizing images and a crash in ImageMath.
+
 ## [4.2.4] - 2026-12-30
 
 ### Improved
